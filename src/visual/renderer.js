@@ -1,3 +1,4 @@
+import { createHarmony } from '../harmony/index.js';
 import { createLayout, hitTest } from '../piano/layout.js';
 import { clamp, formatTime, lowerBound, rgba, roundRect } from '../util.js';
 import { getTheme } from './theme.js';
@@ -21,6 +22,7 @@ export function createRenderer(canvas) {
   let ctx = viewCtx;
   let exportCanvas = null;
   const particles = createParticles();
+  const harmony = createHarmony();
   const stars = Array.from({ length: 90 }, () => ({
     x: Math.random(),
     y: Math.random() * 0.78,
@@ -674,7 +676,8 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (songRef || playing) {
-      if (!playing) {
+      const harmonyTopCenter = harmony.isEnabled() && harmony.getConfig().position === 'top-center';
+      if (!playing && !harmonyTopCenter) {
         ctx.font = '600 22px "Noto Sans SC", "Microsoft YaHei", sans-serif';
         ctx.fillStyle = 'rgba(255,255,255,0.92)';
         ctx.fillText(songRef?.title || '自由演奏', width / 2, 36);
@@ -881,6 +884,17 @@ export function createRenderer(canvas) {
     };
     drawKeyboard(ctx, { ...keyOpts, plate: keyboardPlate(keyOpts) });
     drawHitLine(now);
+    if (harmony.isEnabled()) {
+      const activeMidis = [];
+      for (const midi of liveHolds.keys()) activeMidis.push(midi);
+      if (harmony.sourceMode() !== 'live') {
+        for (const midi of chartHolds.keys()) {
+          if (activeChartHold(midi)) activeMidis.push(midi);
+        }
+      }
+      harmony.update(activeMidis, dt);
+      harmony.draw(ctx, { width, hitY, themeAccent: theme.accent });
+    }
     drawHud(songTime, playing, now);
   }
 
@@ -935,6 +949,7 @@ export function createRenderer(canvas) {
     },
     prepareExport(song) {
       this.beginRun(song, 0);
+      harmony.reset();
       energy = 0;
       judge = null;
     },
@@ -968,6 +983,9 @@ export function createRenderer(canvas) {
     setSmokeColors(colors) {
       smokeColors = colors;
       particles.setPalette(colors.length ? colors : [theme.accent]);
+    },
+    setHarmony(config) {
+      harmony.setConfig(config);
     },
     setPartStyles(parts) {
       partStyles.clear();
@@ -1060,6 +1078,7 @@ export function createRenderer(canvas) {
       chartHolds.clear();
       releases.length = 0;
       particles.clear();
+      harmony.reset();
       for (const midi of [...glow.keys()]) {
         if (!liveHolds.has(midi)) glow.delete(midi);
       }

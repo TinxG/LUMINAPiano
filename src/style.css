@@ -172,6 +172,9 @@ body.chrome-hidden #btn-open { display: grid; place-items: center; }
   color: var(--muted);
   font-size: 11px;
 }
+.sec-meta.on {
+  color: var(--accent);
+}
 .sec-meta-dots {
   display: inline-flex;
   align-items: center;

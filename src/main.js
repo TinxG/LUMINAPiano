@@ -3,6 +3,7 @@ import { createDemoSong } from './demo/song.js';
 import { deleteExportFile, readFinishedExport } from './export/disk.js';
 import { encodeSongVideo } from './export/encode.js';
 import { createVideoCapture } from './export/video.js';
+import { HARMONY_DEFAULTS, sanitizeHarmonyConfig } from './harmony/index.js';
 import { bindComputerKeyboard } from './input/keyboard.js';
 import { openMidi } from './input/midi.js';
 import { parseMidi } from './midi/parse.js';
@@ -65,7 +66,8 @@ const defaults = {
   loop: false,
   drums: false,
   octave: 0,
-  openSections: ['song']
+  openSections: ['song'],
+  harmony: { ...HARMONY_DEFAULTS }
 };
 
 const settings = { ...defaults, ...loadSettings() };
@@ -130,11 +132,23 @@ const els = {
   sections: [...document.querySelectorAll('#panel details.sec')],
   secMetaSong: $('sec-meta-song'),
   secMetaParts: $('sec-meta-parts'),
+  secMetaHarmony: $('sec-meta-harmony'),
   secMetaMode: $('sec-meta-mode'),
   secMetaVisual: $('sec-meta-visual'),
   secMetaVideo: $('sec-meta-video'),
   secMetaMidi: $('sec-meta-midi'),
-  secMetaRecord: $('sec-meta-record')
+  secMetaRecord: $('sec-meta-record'),
+  harmonyEnabled: $('chk-harmony-enabled'),
+  harmonyTheme: $('harmony-theme'),
+  harmonySwatches: $('harmony-swatches'),
+  harmonyOpacity: $('harmony-opacity'),
+  harmonyOpacityLabel: $('harmony-opacity-label'),
+  harmonyScale: $('harmony-scale'),
+  harmonyScaleLabel: $('harmony-scale-label'),
+  harmonyPos: $('harmony-pos'),
+  harmonyAcc: $('harmony-acc'),
+  harmonySource: $('harmony-source'),
+  harmonyBackdrop: $('chk-harmony-backdrop')
 };
 
 let midiAccess = null;
@@ -294,6 +308,25 @@ function renderSwatches(kind) {
     (hex, addOnly) => togglePaletteColor(kind, hex, addOnly),
     kind === 'flow' ? '自定义全局瀑布流颜色' : '自定义全局烟雾颜色'
   );
+}
+
+function renderHarmonySwatches() {
+  const selected = settings.harmony.color ? [settings.harmony.color] : [];
+  els.harmonyTheme.classList.toggle('on', selected.length === 0);
+  buildSwatchRow(
+    els.harmonySwatches,
+    selected,
+    (hex) => updateHarmony({ color: hex }),
+    '自定义和声识别颜色'
+  );
+}
+
+function updateHarmony(partial) {
+  settings.harmony = sanitizeHarmonyConfig({ ...settings.harmony, ...partial });
+  renderer.setHarmony(settings.harmony);
+  renderHarmonySwatches();
+  updateSectionMeta();
+  saveSettings();
 }
 
 function toggleColorInList(list, hex, addOnly = false) {
@@ -590,6 +623,10 @@ function updateSectionMeta() {
       els.secMetaParts.append(dots, label);
     }
   }
+  if (els.secMetaHarmony) {
+    els.secMetaHarmony.textContent = settings.harmony.enabled ? '已开启' : '已关闭';
+    els.secMetaHarmony.classList.toggle('on', settings.harmony.enabled);
+  }
   if (els.secMetaMode) {
     els.secMetaMode.textContent = MODE_LABELS[settings.mode] || '自由演奏';
   }
@@ -632,10 +669,22 @@ function applySettings() {
   settings.exportAudio = settings.exportAudio !== false;
   settings.flowColors = sanitizeHexList(settings.flowColors);
   settings.smokeColors = sanitizeHexList(settings.smokeColors);
+  settings.harmony = sanitizeHarmonyConfig(settings.harmony);
   renderer.setFlowColors(settings.flowColors);
   renderer.setSmokeColors(settings.smokeColors);
+  renderer.setHarmony(settings.harmony);
   renderSwatches('flow');
   renderSwatches('smoke');
+  renderHarmonySwatches();
+  els.harmonyEnabled.checked = settings.harmony.enabled;
+  els.harmonyOpacity.value = String(settings.harmony.opacity);
+  els.harmonyOpacityLabel.textContent = `${settings.harmony.opacity}%`;
+  els.harmonyScale.value = String(settings.harmony.scale);
+  els.harmonyScaleLabel.textContent = `${settings.harmony.scale}%`;
+  els.harmonyPos.value = settings.harmony.position;
+  els.harmonyAcc.value = settings.harmony.accidental;
+  els.harmonySource.value = settings.harmony.source;
+  els.harmonyBackdrop.checked = settings.harmony.backdrop;
   engine.setMode(settings.mode);
   engine.setGuide(settings.guide);
   engine.setLiveSound(settings.liveSound);
@@ -1275,6 +1324,22 @@ function bindControls() {
   };
   els.flowTheme.onclick = () => clearPalette('flow');
   els.smokeTheme.onclick = () => clearPalette('smoke');
+  els.harmonyEnabled.onchange = () => updateHarmony({ enabled: els.harmonyEnabled.checked });
+  els.harmonyTheme.onclick = () => updateHarmony({ color: '' });
+  els.harmonyOpacity.oninput = () => {
+    const opacity = Number(els.harmonyOpacity.value);
+    els.harmonyOpacityLabel.textContent = `${opacity}%`;
+    updateHarmony({ opacity });
+  };
+  els.harmonyScale.oninput = () => {
+    const scale = Number(els.harmonyScale.value);
+    els.harmonyScaleLabel.textContent = `${scale}%`;
+    updateHarmony({ scale });
+  };
+  els.harmonyPos.onchange = () => updateHarmony({ position: els.harmonyPos.value });
+  els.harmonyAcc.onchange = () => updateHarmony({ accidental: els.harmonyAcc.value });
+  els.harmonySource.onchange = () => updateHarmony({ source: els.harmonySource.value });
+  els.harmonyBackdrop.onchange = () => updateHarmony({ backdrop: els.harmonyBackdrop.checked });
   els.particle.onchange = () => {
     settings.particle = Number(els.particle.value);
     renderer.setParticleLevel(settings.particle);
