@@ -391,13 +391,41 @@ select { width: 100%; margin-bottom: 4px; }
   flex-shrink: 0;
 }
 .part-pill {
-  padding: 3px 6px;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
   border-radius: 7px;
   font-size: 11px;
-  line-height: 1.2;
+  line-height: 1;
   color: var(--text);
   border: 1px solid rgba(150, 190, 255, 0.18);
   background: rgba(255, 255, 255, 0.05);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.part-ico {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.part-pill.part-mute {
+  font-family: Oxanium, "Segoe UI", sans-serif;
+  font-weight: 700;
+  color: var(--muted);
+}
+.part-pill.part-mute:hover {
+  color: var(--text);
+}
+.part-pill.part-mute.muted {
+  color: #fff;
+  border-color: rgba(255, 77, 109, 0.85);
+  background: rgba(255, 48, 92, 0.78);
+  box-shadow: 0 0 10px rgba(255, 48, 92, 0.45);
+}
+.part-pill.part-mute.muted:hover {
+  border-color: #ff7593;
+  background: rgba(255, 48, 92, 0.92);
 }
 .part-pill.off {
   color: var(--muted);

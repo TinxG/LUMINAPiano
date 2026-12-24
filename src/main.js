@@ -40,6 +40,8 @@ const PARTICLE_OPTIONS = [
   ['2', '华丽'],
   ['3', '极致']
 ];
+const ICON_EYE = '<svg class="part-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4Z"/><circle cx="8" cy="8" r="2"/></svg>';
+const ICON_EYE_OFF = '<svg class="part-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5l11 11"/><path d="M6.6 4.2A6.6 6.6 0 0 1 8 4c4.1 0 6.5 4 6.5 4a11.3 11.3 0 0 1-2.1 2.5"/><path d="M9.9 11.7A6.5 6.5 0 0 1 8 12c-4.1 0-6.5-4-6.5-4a11.4 11.4 0 0 1 2.7-3"/></svg>';
 const defaults = {
   theme: 'neon',
   particle: 2,
@@ -435,17 +437,21 @@ function renderParts() {
 
     const visBtn = document.createElement('button');
     visBtn.type = 'button';
-    visBtn.className = `part-pill${part.visible ? '' : ' off'}`;
-    visBtn.textContent = part.visible ? '显' : '隐';
+    visBtn.className = `part-pill part-eye${part.visible ? '' : ' off'}`;
+    visBtn.innerHTML = part.visible ? ICON_EYE : ICON_EYE_OFF;
     visBtn.title = part.visible ? '隐藏此声部画面' : '显示此声部画面';
+    visBtn.setAttribute('aria-label', part.visible ? `隐藏 ${part.name}` : `显示 ${part.name}`);
+    visBtn.setAttribute('aria-pressed', String(!part.visible));
     visBtn.disabled = exporting;
     visBtn.onclick = () => togglePartVisible(part);
 
     const muteBtn = document.createElement('button');
     muteBtn.type = 'button';
-    muteBtn.className = `part-pill${part.muted ? ' off' : ''}`;
-    muteBtn.textContent = part.muted ? '静' : '声';
+    muteBtn.className = `part-pill part-mute${part.muted ? ' muted' : ''}`;
+    muteBtn.textContent = 'M';
     muteBtn.title = part.muted ? '取消静音' : '静音此声部';
+    muteBtn.setAttribute('aria-label', part.muted ? `取消静音 ${part.name}` : `静音 ${part.name}`);
+    muteBtn.setAttribute('aria-pressed', String(part.muted));
     muteBtn.disabled = exporting;
     muteBtn.onclick = () => togglePartMuted(part);
 
