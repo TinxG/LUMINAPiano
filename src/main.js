@@ -6,15 +6,39 @@ import { createVideoCapture } from './export/video.js';
 import { bindComputerKeyboard } from './input/keyboard.js';
 import { openMidi } from './input/midi.js';
 import { parseMidi } from './midi/parse.js';
+import {
+  EFFECT_STYLES,
+  createPart,
+  mergeParts,
+  normalizeEffectStyle,
+  normalizeParticleLevel,
+  pickNextPartColor,
+  resolvePartPrimaryColor,
+  sanitizeHexList
+} from './midi/parts.js';
 import { encodeMidi } from './midi/write.js';
 import { downloadBlob, formatBytes, formatTime, safeName } from './util.js';
 import { createRenderer } from './visual/renderer.js';
+import { getTheme } from './visual/theme.js';
 
 const STORE = 'lumina-settings-v1';
 const PRESET_COLORS = [
   '#3dfff2', '#4cc9f0', '#5b8cff', '#7b6cff',
   '#c77dff', '#f72585', '#ff5d8f', '#ff8a3d',
   '#ffe566', '#b6f25c', '#2ee6a6', '#ffffff'
+];
+const MODE_LABELS = {
+  free: '自由演奏',
+  auto: '自动演奏',
+  rhythm: '音游模式'
+};
+const PARTICLE_OPTIONS = [
+  ['follow', '跟随全局'],
+  ['-1', '关闭'],
+  ['0', '柔和'],
+  ['1', '标准'],
+  ['2', '华丽'],
+  ['3', '极致']
 ];
 const defaults = {
   theme: 'neon',
@@ -38,7 +62,8 @@ const defaults = {
   mode: 'free',
   loop: false,
   drums: false,
-  octave: 0
+  octave: 0,
+  openSections: ['song']
 };
 
 const settings = { ...defaults, ...loadSettings() };
@@ -54,12 +79,18 @@ const els = {
   stop: $('btn-stop'),
   rec: $('btn-rec'),
   exportMidi: $('btn-export-midi'),
+  midiImport: $('btn-midi'),
+  addPart: $('btn-add-part'),
+  partsAdd: $('btn-parts-add'),
+  demo: $('btn-demo'),
   songClear: $('btn-song-clear'),
   video: $('btn-video'),
   exportVideo: $('btn-export-video'),
   seek: $('seek'),
   time: $('time-label'),
   meta: $('song-meta'),
+  partsList: $('parts-list'),
+  partsEmpty: $('parts-empty'),
   midi: $('midi-select'),
   midiStatus: $('midi-status'),
   live: $('chk-live'),
@@ -93,15 +124,25 @@ const els = {
   octave: $('octave-label'),
   toast: $('toast'),
   badge: $('rec-badge'),
-  modes: [...document.querySelectorAll('#mode-seg button')]
+  modes: [...document.querySelectorAll('#mode-seg button')],
+  sections: [...document.querySelectorAll('#panel details.sec')],
+  secMetaSong: $('sec-meta-song'),
+  secMetaParts: $('sec-meta-parts'),
+  secMetaMode: $('sec-meta-mode'),
+  secMetaVisual: $('sec-meta-visual'),
+  secMetaVideo: $('sec-meta-video'),
+  secMetaMidi: $('sec-meta-midi'),
+  secMetaRecord: $('sec-meta-record')
 };
 
 let midiAccess = null;
 let selectedId = '*';
 let liveTouched = false;
 let autoMuted = false;
-let lastBuffer = null;
-let lastName = '';
+let parts = [];
+let partSeq = 0;
+let midiImportMode = 'replace';
+const expandedPartIds = new Set();
 let lastTake = null;
 let seeking = false;
 let videoMode = null;
@@ -159,13 +200,14 @@ const typing = bindComputerKeyboard({
   onOctave: (label, octave) => {
     settings.octave = octave;
     els.octave.textContent = label;
+    els.secMetaRecord.textContent = engine.isRecording() ? '录音中' : label;
     saveSettings();
   }
 });
 
 const params = new URLSearchParams(location.search);
 if (params.has('demo')) {
-  loadSong(createDemoSong(), '星澜');
+  loadDemoSong();
   if (params.has('play')) engine.resume().then(() => engine.play());
 }
 
@@ -185,26 +227,40 @@ function saveSettings() {
   }
 }
 
-function sanitizeColors(value) {
-  if (!Array.isArray(value)) return [];
-  const colors = [];
-  for (const item of value) {
-    if (typeof item !== 'string') continue;
-    const hex = item.trim().toLowerCase();
-    if (!/^#[0-9a-f]{6}$/.test(hex) || colors.includes(hex)) continue;
-    colors.push(hex);
-    if (colors.length >= 8) break;
-  }
-  return colors;
+function globalFlowPrimary() {
+  return settings.flowColors[0] || getTheme(settings.theme).accent;
 }
 
-function renderSwatches(kind) {
-  const selected = kind === 'flow' ? settings.flowColors : settings.smokeColors;
-  const box = kind === 'flow' ? els.flowSwatches : els.smokeSwatches;
-  const button = kind === 'flow' ? els.flowTheme : els.smokeTheme;
-  button.classList.toggle('on', selected.length === 0);
+function partColorOf(part) {
+  return resolvePartPrimaryColor(part, globalFlowPrimary());
+}
+
+function effectLabelOf(id) {
+  return EFFECT_STYLES.find((item) => item.id === id)?.label || '流光';
+}
+
+function openSection(name) {
+  const details = els.sections.find((item) => item.dataset.sec === name);
+  if (details && !details.open) details.open = true;
+}
+
+function applyOpenSections() {
+  const openSet = new Set(Array.isArray(settings.openSections) ? settings.openSections : defaults.openSections);
+  for (const details of els.sections) {
+    details.open = openSet.has(details.dataset.sec);
+  }
+}
+
+function persistOpenSections() {
+  settings.openSections = els.sections
+    .filter((details) => details.open)
+    .map((details) => details.dataset.sec);
+  saveSettings();
+}
+
+function buildSwatchRow(container, selected, onToggle, customLabel) {
   const extras = selected.filter((hex) => !PRESET_COLORS.includes(hex));
-  box.replaceChildren();
+  container.replaceChildren();
   for (const hex of [...PRESET_COLORS, ...extras]) {
     const chip = document.createElement('button');
     chip.type = 'button';
@@ -212,30 +268,46 @@ function renderSwatches(kind) {
     chip.style.setProperty('--c', hex);
     chip.title = hex;
     chip.setAttribute('aria-label', hex);
-    chip.onclick = () => togglePaletteColor(kind, hex);
-    box.appendChild(chip);
+    chip.onclick = () => onToggle(hex, false);
+    container.appendChild(chip);
   }
   const picker = document.createElement('input');
   picker.type = 'color';
   picker.className = 'color-custom';
   picker.value = selected.at(-1) || '#3dfff2';
   picker.title = '自定义颜色';
-  picker.setAttribute('aria-label', kind === 'flow' ? '自定义瀑布流颜色' : '自定义烟雾颜色');
-  picker.addEventListener('change', () => togglePaletteColor(kind, picker.value.toLowerCase(), true));
-  box.appendChild(picker);
+  picker.setAttribute('aria-label', customLabel);
+  picker.addEventListener('change', () => onToggle(picker.value.toLowerCase(), true));
+  container.appendChild(picker);
+}
+
+function renderSwatches(kind) {
+  const selected = kind === 'flow' ? settings.flowColors : settings.smokeColors;
+  const box = kind === 'flow' ? els.flowSwatches : els.smokeSwatches;
+  const button = kind === 'flow' ? els.flowTheme : els.smokeTheme;
+  button.classList.toggle('on', selected.length === 0);
+  buildSwatchRow(
+    box,
+    selected,
+    (hex, addOnly) => togglePaletteColor(kind, hex, addOnly),
+    kind === 'flow' ? '自定义全局瀑布流颜色' : '自定义全局烟雾颜色'
+  );
+}
+
+function toggleColorInList(list, hex, addOnly = false) {
+  if (!addOnly && list.includes(hex)) return list.filter((item) => item !== hex);
+  if (list.includes(hex)) return list;
+  return [...list, hex].slice(0, 8);
 }
 
 function togglePaletteColor(kind, hex, addOnly = false) {
   const key = kind === 'flow' ? 'flowColors' : 'smokeColors';
-  const current = settings[key];
-  let next;
-  if (!addOnly && current.includes(hex)) next = current.filter((item) => item !== hex);
-  else if (current.includes(hex)) next = current;
-  else next = [...current, hex].slice(0, 8);
+  const next = toggleColorInList(settings[key], hex, addOnly);
   settings[key] = next;
   if (kind === 'flow') renderer.setFlowColors(next);
   else renderer.setSmokeColors(next);
   renderSwatches(kind);
+  renderParts();
   saveSettings();
 }
 
@@ -245,7 +317,285 @@ function clearPalette(kind) {
   if (kind === 'flow') renderer.setFlowColors([]);
   else renderer.setSmokeColors([]);
   renderSwatches(kind);
+  renderParts();
   saveSettings();
+}
+
+function syncPartStyles() {
+  renderer.setPartStyles(parts);
+  updateSectionMeta();
+}
+
+function togglePartPalette(part, kind, hex) {
+  const key = kind === 'flow' ? 'flowColors' : 'smokeColors';
+  part.style[key] = [hex];
+  syncPartStyles();
+  renderParts();
+}
+
+function clearPartPalette(part, kind) {
+  const key = kind === 'flow' ? 'flowColors' : 'smokeColors';
+  part.style[key] = [];
+  syncPartStyles();
+  renderParts();
+}
+
+function resetPartVisual(part) {
+  const otherColors = parts
+    .filter((item) => item.id !== part.id)
+    .map((item) => partColorOf(item));
+  part.style.flowColors = parts.length > 1 ? [pickNextPartColor(otherColors)] : [];
+  part.style.smokeColors = [];
+  part.style.particleLevel = null;
+  part.style.effectStyle = 'flow';
+  syncPartStyles();
+  renderParts();
+}
+
+function togglePartVisible(part) {
+  part.visible = !part.visible;
+  const song = engine.getSong();
+  if (song?.partsById?.[part.id]) song.partsById[part.id].visible = part.visible;
+  syncPartStyles();
+  renderParts();
+}
+
+function togglePartMuted(part) {
+  part.muted = !part.muted;
+  const song = engine.getSong();
+  if (song?.partsById?.[part.id]) song.partsById[part.id].muted = part.muted;
+  engine.refreshSchedule();
+  renderParts();
+}
+
+function removePart(partId) {
+  if (exportPhase) return;
+  parts = parts.filter((item) => item.id !== partId);
+  expandedPartIds.delete(partId);
+  if (!parts.length) {
+    clearSong();
+    return;
+  }
+  rebuildMergedSong({ keepTime: false });
+  toast(`已移除声部，剩余 ${parts.length} 个声部`);
+}
+
+function renderParts() {
+  const exporting = exportPhase != null || pendingVideo != null;
+  els.partsEmpty.hidden = parts.length > 0;
+  els.partsList.replaceChildren();
+
+  for (const part of parts) {
+    const color = partColorOf(part);
+    const isOpen = expandedPartIds.has(part.id);
+    const card = document.createElement('div');
+    card.className = `part-card${isOpen ? ' open' : ''}${part.visible ? '' : ' is-hidden'}`;
+    card.style.setProperty('--part-color', color);
+
+    const head = document.createElement('div');
+    head.className = 'part-head';
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'part-toggle';
+    toggle.setAttribute('aria-expanded', String(isOpen));
+    toggle.onclick = () => {
+      if (expandedPartIds.has(part.id)) expandedPartIds.delete(part.id);
+      else expandedPartIds.add(part.id);
+      renderParts();
+    };
+
+    const dot = document.createElement('span');
+    dot.className = 'part-dot';
+
+    const info = document.createElement('span');
+    info.className = 'part-info';
+    const name = document.createElement('span');
+    name.className = 'part-name';
+    name.textContent = part.name;
+    name.title = part.filename || part.name;
+    const sub = document.createElement('span');
+    sub.className = 'part-sub';
+    const flags = [];
+    flags.push(`${part.song?.notes.length || 0} 音符`);
+    flags.push(effectLabelOf(part.style.effectStyle));
+    if (!part.visible) flags.push('已隐藏');
+    if (part.muted) flags.push('已静音');
+    sub.textContent = flags.join(' · ');
+    info.append(name, sub);
+
+    const chevron = document.createElement('span');
+    chevron.className = 'part-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+
+    toggle.append(dot, info, chevron);
+
+    const actions = document.createElement('div');
+    actions.className = 'part-actions';
+
+    const visBtn = document.createElement('button');
+    visBtn.type = 'button';
+    visBtn.className = `part-pill${part.visible ? '' : ' off'}`;
+    visBtn.textContent = part.visible ? '显' : '隐';
+    visBtn.title = part.visible ? '隐藏此声部画面' : '显示此声部画面';
+    visBtn.disabled = exporting;
+    visBtn.onclick = () => togglePartVisible(part);
+
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = `part-pill${part.muted ? ' off' : ''}`;
+    muteBtn.textContent = part.muted ? '静' : '声';
+    muteBtn.title = part.muted ? '取消静音' : '静音此声部';
+    muteBtn.disabled = exporting;
+    muteBtn.onclick = () => togglePartMuted(part);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'part-pill danger';
+    delBtn.textContent = '×';
+    delBtn.title = '移除此声部';
+    delBtn.setAttribute('aria-label', `移除 ${part.name}`);
+    delBtn.disabled = exporting;
+    delBtn.onclick = () => removePart(part.id);
+
+    actions.append(visBtn, muteBtn, delBtn);
+    head.append(toggle, actions);
+    card.appendChild(head);
+
+    if (isOpen) {
+      const body = document.createElement('div');
+      body.className = 'part-body';
+
+      const fxLabel = document.createElement('div');
+      fxLabel.className = 'palette-head';
+      fxLabel.innerHTML = '<span>特效风格</span>';
+      body.appendChild(fxLabel);
+
+      const seg = document.createElement('div');
+      seg.className = 'seg seg-4';
+      for (const fx of EFFECT_STYLES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = fx.label;
+        btn.className = part.style.effectStyle === fx.id ? 'active' : '';
+        btn.onclick = () => {
+          part.style.effectStyle = normalizeEffectStyle(fx.id);
+          syncPartStyles();
+          renderParts();
+        };
+        seg.appendChild(btn);
+      }
+      body.appendChild(seg);
+
+      const pLabel = document.createElement('label');
+      pLabel.className = 'lbl';
+      pLabel.textContent = '粒子浓度';
+      const pSelect = document.createElement('select');
+      for (const [val, label] of PARTICLE_OPTIONS) {
+        pSelect.add(new Option(label, val));
+      }
+      pSelect.value = part.style.particleLevel == null ? 'follow' : String(part.style.particleLevel);
+      pSelect.onchange = () => {
+        part.style.particleLevel = normalizeParticleLevel(pSelect.value);
+        syncPartStyles();
+      };
+      body.append(pLabel, pSelect);
+
+      const flowHead = document.createElement('div');
+      flowHead.className = 'palette-head';
+      const flowTitle = document.createElement('span');
+      flowTitle.textContent = '瀑布流颜色';
+      const flowFollow = document.createElement('button');
+      flowFollow.type = 'button';
+      flowFollow.className = `text-btn${part.style.flowColors.length === 0 ? ' on' : ''}`;
+      flowFollow.textContent = '跟随全局';
+      flowFollow.onclick = () => clearPartPalette(part, 'flow');
+      flowHead.append(flowTitle, flowFollow);
+
+      const flowSwatches = document.createElement('div');
+      flowSwatches.className = 'swatches';
+      buildSwatchRow(
+        flowSwatches,
+        part.style.flowColors,
+        (hex, addOnly) => togglePartPalette(part, 'flow', hex, addOnly),
+        `${part.name} 瀑布流颜色`
+      );
+      body.append(flowHead, flowSwatches);
+
+      const smokeHead = document.createElement('div');
+      smokeHead.className = 'palette-head';
+      const smokeTitle = document.createElement('span');
+      smokeTitle.textContent = '烟雾粒子';
+      const smokeFollow = document.createElement('button');
+      smokeFollow.type = 'button';
+      smokeFollow.className = `text-btn${part.style.smokeColors.length === 0 ? ' on' : ''}`;
+      smokeFollow.textContent = '跟随声部';
+      smokeFollow.onclick = () => clearPartPalette(part, 'smoke');
+      smokeHead.append(smokeTitle, smokeFollow);
+
+      const smokeSwatches = document.createElement('div');
+      smokeSwatches.className = 'swatches';
+      buildSwatchRow(
+        smokeSwatches,
+        part.style.smokeColors,
+        (hex, addOnly) => togglePartPalette(part, 'smoke', hex, addOnly),
+        `${part.name} 烟雾粒子颜色`
+      );
+      body.append(smokeHead, smokeSwatches);
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'part-reset';
+      resetBtn.textContent = '恢复声部默认视觉';
+      resetBtn.onclick = () => resetPartVisual(part);
+      body.appendChild(resetBtn);
+
+      card.appendChild(body);
+    }
+
+    els.partsList.appendChild(card);
+  }
+
+  updateSectionMeta();
+}
+
+function updateSectionMeta() {
+  const song = engine.getSong();
+  if (els.secMetaSong) {
+    els.secMetaSong.textContent = song
+      ? (parts.length > 1 ? `${parts.length} 声部 · ${song.bpm} BPM` : `${song.bpm} BPM`)
+      : '未导入';
+  }
+  if (els.secMetaParts) {
+    els.secMetaParts.replaceChildren();
+    if (!parts.length) {
+      els.secMetaParts.textContent = '无声部';
+    } else {
+      const dots = document.createElement('span');
+      dots.className = 'sec-meta-dots';
+      for (const part of parts.slice(0, 5)) {
+        const dot = document.createElement('span');
+        dot.className = 'sec-meta-dot';
+        dot.style.setProperty('--c', partColorOf(part));
+        dots.appendChild(dot);
+      }
+      const label = document.createElement('span');
+      label.textContent = `${parts.length} 声部`;
+      els.secMetaParts.append(dots, label);
+    }
+  }
+  if (els.secMetaMode) {
+    els.secMetaMode.textContent = MODE_LABELS[settings.mode] || '自由演奏';
+  }
+  if (els.secMetaVisual) {
+    els.secMetaVisual.textContent = getTheme(settings.theme).name;
+  }
+  if (els.secMetaVideo) {
+    els.secMetaVideo.textContent = videoMode === 'manual' ? '录制中' : `${settings.exportFps} 帧`;
+  }
+  if (els.secMetaRecord) {
+    els.secMetaRecord.textContent = engine.isRecording() ? '录音中' : els.octave.textContent;
+  }
 }
 
 function flowLookAhead(value) {
@@ -274,8 +624,8 @@ function applySettings() {
   renderer.setBgPulse(settings.bgPulse === true);
   settings.exportFps = Number(settings.exportFps) === 30 ? 30 : 60;
   settings.exportAudio = settings.exportAudio !== false;
-  settings.flowColors = sanitizeColors(settings.flowColors);
-  settings.smokeColors = sanitizeColors(settings.smokeColors);
+  settings.flowColors = sanitizeHexList(settings.flowColors);
+  settings.smokeColors = sanitizeHexList(settings.smokeColors);
   renderer.setFlowColors(settings.flowColors);
   renderer.setSmokeColors(settings.smokeColors);
   renderSwatches('flow');
@@ -311,6 +661,8 @@ function applySettings() {
   els.exportAudio.checked = settings.exportAudio;
   els.clean.checked = settings.clean;
   for (const button of els.modes) button.classList.toggle('active', button.dataset.mode === settings.mode);
+  applyOpenSections();
+  renderParts();
 }
 
 function setMode(mode, reset = true) {
@@ -336,14 +688,23 @@ function sync() {
   els.video.disabled = exporting;
   els.exportVideo.textContent = '导出整曲视频';
   els.exportVideo.disabled = videoMode != null || exporting;
+  els.midiImport.disabled = exporting;
+  els.addPart.disabled = exporting;
+  els.partsAdd.disabled = exporting;
+  els.demo.disabled = exporting;
   els.songClear.disabled = !song || exporting;
   $('welcome').hidden = !!song;
   els.exportFps.disabled = exporting;
   els.exportAudio.disabled = exporting;
-  els.meta.textContent = song ? `${song.title} · ${song.bpm} BPM · ${song.notes.length} 音符` : '还没有曲目';
+  els.meta.textContent = song
+    ? (parts.length > 1
+      ? `${parts.length} 个声部 · ${song.bpm} BPM · ${song.notes.length} 音符`
+      : `${song.title} · ${song.bpm} BPM · ${song.notes.length} 音符`)
+    : '还没有曲目';
   els.badge.hidden = videoMode !== 'manual';
   els.badge.querySelector('span').textContent = 'REC';
   $('export-mask').hidden = !exporting;
+  renderParts();
   updateSeek();
 }
 
@@ -367,14 +728,41 @@ function toast(message) {
   toastTimer = setTimeout(() => els.toast.classList.remove('show'), 3400);
 }
 
-function loadSong(song, filename) {
-  if (filename && (!song.title || song.title === '未命名曲目')) {
-    song.title = filename.replace(/\.(mid|midi)$/i, '');
+function rebuildMergedSong({ keepTime = false } = {}) {
+  const prevTime = keepTime ? engine.getSongTime() : 0;
+  const wasPlaying = keepTime && engine.isPlaying();
+  const merged = mergeParts(parts);
+  renderer.setPartStyles(parts);
+  engine.load(merged);
+  if (merged && keepTime && prevTime > 0) {
+    engine.seek(Math.min(prevTime, merged.duration));
+    if (wasPlaying) engine.play();
   }
-  engine.load(song);
-  if (!song.notes.length) toast('没有可演奏的音符。如果这是打击乐，勾选包含打击乐后再试');
-  else if (settings.mode === 'free') setMode('auto');
-  else sync();
+  if (!merged) {
+    if (settings.mode !== 'free') setMode('free');
+    else sync();
+    return;
+  }
+  if (!merged.notes.length) {
+    toast('没有可演奏的音符。如果这是打击乐，勾选包含打击乐后再试');
+    sync();
+  } else if (settings.mode === 'free') {
+    setMode('auto');
+  } else {
+    sync();
+  }
+}
+
+function loadDemoSong() {
+  const demo = createDemoSong();
+  parts = [createPart({
+    id: `part-${++partSeq}`,
+    name: '星澜',
+    song: demo,
+    isDemo: true
+  })];
+  expandedPartIds.clear();
+  rebuildMergedSong();
 }
 
 async function readBuffer(file) {
@@ -383,24 +771,70 @@ async function readBuffer(file) {
 
 function clearSong() {
   if (exportPhase) return;
-  lastBuffer = null;
-  lastName = '';
+  parts = [];
+  expandedPartIds.clear();
+  renderer.setPartStyles(parts);
   engine.stop();
   engine.load(null);
   if (settings.mode !== 'free') setMode('free');
   else sync();
 }
 
-async function importMidi(file) {
-  if (!file) return;
-  if (file.size > 15 * 1024 * 1024) return toast('MIDI 文件太大');
-  try {
-    lastBuffer = await readBuffer(file);
-    lastName = file.name;
-    loadSong(parseMidi(lastBuffer, { includeDrums: settings.drums }), file.name);
-    toast(`已导入 ${file.name}`);
-  } catch (error) {
-    toast(error.message || '无法解析这个 MIDI');
+async function importMidiFiles(fileList, { append = false } = {}) {
+  const files = [...(fileList || [])].filter(Boolean);
+  if (!files.length) return;
+  const valid = [];
+  for (const file of files) {
+    if (file.size > 15 * 1024 * 1024) {
+      toast(`${file.name} 文件太大，已跳过`);
+      continue;
+    }
+    valid.push(file);
+  }
+  if (!valid.length) return;
+
+  const baseParts = append && !(parts.length === 1 && parts[0].isDemo) ? [...parts] : [];
+  const nextParts = [...baseParts];
+  const added = [];
+  let lastError = null;
+
+  for (const file of valid) {
+    try {
+      const buffer = await readBuffer(file);
+      const parsed = parseMidi(buffer, { includeDrums: settings.drums });
+      const usedColors = nextParts.map((item) => partColorOf(item));
+      const assignDistinct = nextParts.length > 0 || valid.length > 1;
+      const flowColors = assignDistinct ? [pickNextPartColor(usedColors)] : [];
+      const part = createPart({
+        id: `part-${++partSeq}`,
+        filename: file.name,
+        buffer,
+        song: parsed,
+        flowColors
+      });
+      nextParts.push(part);
+      added.push(part);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  if (!added.length) {
+    toast(lastError?.message || '无法解析所选 MIDI');
+    return;
+  }
+
+  parts = nextParts;
+  if (!append) expandedPartIds.clear();
+  if (parts.length > 1) openSection('parts');
+  rebuildMergedSong();
+
+  if (added.length === 1) {
+    toast(append && baseParts.length
+      ? `已添加声部 ${added[0].name}（共 ${parts.length} 个声部）`
+      : `已导入 ${added[0].name}`);
+  } else {
+    toast(`已导入 ${added.length} 个声部（当前共 ${parts.length} 个声部）`);
   }
 }
 
@@ -423,6 +857,7 @@ async function refreshMidi() {
   } catch (error) {
     const denied = error?.name === 'NotAllowedError' || error?.name === 'SecurityError' || /permission|not granted|denied/i.test(error?.message || '');
     els.midiStatus.textContent = denied ? '未授予 MIDI 权限' : '无法连接设备';
+    if (els.secMetaMidi) els.secMetaMidi.textContent = denied ? '未授权' : '不可用';
     toast(denied
       ? '还不能连接电钢琴。请在浏览器地址栏允许 MIDI，并用 Chrome 或 Edge 打开。'
       : (error.message || '没有拿到 MIDI 权限'));
@@ -434,15 +869,24 @@ function fillDevices() {
   els.midi.innerHTML = '';
   els.midi.add(new Option('全部设备', '*'));
   let count = 0;
+  let firstName = '';
   if (midiAccess) {
     for (const input of midiAccess.inputs.values()) {
-      els.midi.add(new Option(input.name || 'MIDI 设备', input.id));
+      const name = input.name || 'MIDI 设备';
+      if (!firstName) firstName = name;
+      els.midi.add(new Option(name, input.id));
       count++;
     }
   }
   if ([...els.midi.options].some((option) => option.value === current)) els.midi.value = current;
   selectedId = els.midi.value || '*';
-  if (!count) els.midiStatus.textContent = '没有检测到电钢琴';
+  if (!count) {
+    els.midiStatus.textContent = '没有检测到电钢琴';
+    if (els.secMetaMidi) els.secMetaMidi.textContent = '未连接';
+  } else {
+    els.midiStatus.textContent = count === 1 ? firstName : `已发现 ${count} 台设备`;
+    if (els.secMetaMidi) els.secMetaMidi.textContent = count === 1 ? firstName : `${count} 台设备`;
+  }
 }
 
 function onMidi(message, input) {
@@ -459,7 +903,9 @@ function onMidi(message, input) {
   if (message.type === 'on') engine.inputNoteOn(message.note, message.velocity);
   else if (message.type === 'off') engine.inputNoteOff(message.note);
   else engine.inputPedal(message.down);
-  els.midiStatus.textContent = input?.name || '已连接';
+  const label = input?.name || '已连接';
+  els.midiStatus.textContent = label;
+  if (els.secMetaMidi) els.secMetaMidi.textContent = label;
 }
 
 async function togglePlay() {
@@ -646,7 +1092,7 @@ function bindKeys() {
     const tag = event.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (event.code === 'Space') {
-      if (tag === 'BUTTON') return;
+      if (tag === 'BUTTON' || tag === 'SUMMARY') return;
       event.preventDefault();
       togglePlay();
     } else if (event.code === 'Escape') {
@@ -681,9 +1127,20 @@ function toggleFull() {
   else document.documentElement.requestFullscreen?.();
 }
 
+function openMidiPicker(mode) {
+  if (exportPhase) return;
+  midiImportMode = mode;
+  $('file-midi').click();
+}
+
 function bindControls() {
   bindPointer();
   bindKeys();
+  for (const details of els.sections) {
+    details.addEventListener('toggle', () => {
+      persistOpenSections();
+    });
+  }
   $('btn-collapse').onclick = () => document.body.classList.add('chrome-hidden');
   $('btn-open').onclick = () => document.body.classList.remove('chrome-hidden');
   $('btn-midi-refresh').onclick = () => refreshMidi();
@@ -696,15 +1153,16 @@ function bindControls() {
     engine.setLiveSound(settings.liveSound);
     saveSettings();
   };
-  $('btn-midi').onclick = () => $('file-midi').click();
+  els.midiImport.onclick = () => openMidiPicker('replace');
+  els.addPart.onclick = () => openMidiPicker('append');
+  els.partsAdd.onclick = () => openMidiPicker('append');
   $('file-midi').onchange = (event) => {
-    importMidi(event.target.files?.[0]);
+    importMidiFiles(event.target.files, { append: midiImportMode === 'append' });
     event.target.value = '';
   };
   els.songClear.onclick = () => clearSong();
-  $('btn-demo').onclick = () => {
-    lastBuffer = null;
-    loadSong(createDemoSong(), '星澜');
+  els.demo.onclick = () => {
+    loadDemoSong();
     toast('已载入演示曲《星澜》');
   };
   els.play.onclick = () => togglePlay();
@@ -758,9 +1216,14 @@ function bindControls() {
   els.drums.onchange = () => {
     settings.drums = els.drums.checked;
     saveSettings();
-    if (!lastBuffer) return;
+    if (!parts.some((part) => part.buffer)) return;
     try {
-      loadSong(parseMidi(lastBuffer, { includeDrums: settings.drums }), lastName);
+      for (const part of parts) {
+        if (part.buffer) {
+          part.song = parseMidi(part.buffer, { includeDrums: settings.drums });
+        }
+      }
+      rebuildMergedSong({ keepTime: true });
     } catch (error) {
       toast(error.message || '重新解析失败');
     }
@@ -801,6 +1264,7 @@ function bindControls() {
   els.theme.onchange = () => {
     settings.theme = els.theme.value;
     renderer.setTheme(settings.theme);
+    renderParts();
     saveSettings();
   };
   els.flowTheme.onclick = () => clearPalette('flow');
@@ -833,6 +1297,7 @@ function bindControls() {
   };
   els.exportFps.onchange = () => {
     settings.exportFps = Number(els.exportFps.value) === 30 ? 30 : 60;
+    updateSectionMeta();
     saveSettings();
   };
   els.exportAudio.onchange = () => {
@@ -872,10 +1337,16 @@ function bindControls() {
     event.preventDefault();
     $('dropmask').hidden = true;
     if (exportPhase) return;
-    const file = event.dataTransfer?.files?.[0];
-    if (!file) return;
-    if (/\.(mid|midi)$/i.test(file.name)) importMidi(file);
-    else if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) importImage(file);
+    const files = [...(event.dataTransfer?.files || [])];
+    if (!files.length) return;
+    const midis = files.filter((file) => /\.(mid|midi)$/i.test(file.name));
+    if (midis.length) {
+      const hasRealParts = parts.some((part) => !part.isDemo);
+      importMidiFiles(midis, { append: hasRealParts });
+      return;
+    }
+    const image = files.find((file) => file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name));
+    if (image) importImage(image);
     else toast('请拖入 MIDI 或图片');
   });
   document.addEventListener('visibilitychange', () => {

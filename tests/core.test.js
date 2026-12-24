@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDemoSong } from '../src/demo/song.js';
 import { parseMidi } from '../src/midi/parse.js';
+import { createPart, mergeParts, pickNextPartColor } from '../src/midi/parts.js';
 import { encodeMidi } from '../src/midi/write.js';
 import { createLayout, hitTest, isBlack, noteName } from '../src/piano/layout.js';
 
@@ -117,4 +118,30 @@ test('demo song is a playable original etude', () => {
 
 test('parser rejects a file that is not midi', () => {
   assert.throws(() => parseMidi(new Uint8Array([1, 2, 3, 4])), /MIDI/);
+});
+
+test('multi-part merger tags notes by partId, sorts timeline, and extends grid', () => {
+  const a = parseMidi(encodeMidi([
+    { time: 0.5, type: 'on', note: 72, velocity: 100 },
+    { time: 1.0, type: 'off', note: 72, velocity: 0 }
+  ], { bpm: 120, title: '主旋律' }));
+  const b = parseMidi(encodeMidi([
+    { time: 0.0, type: 'on', note: 48, velocity: 80 },
+    { time: 2.5, type: 'off', note: 48, velocity: 0 }
+  ], { bpm: 120, title: '左手伴奏' }));
+
+  const p1 = createPart({ id: 'p1', song: a, flowColors: ['#3dfff2'] });
+  const p2 = createPart({ id: 'p2', song: b, flowColors: [pickNextPartColor(['#3dfff2'])], muted: true });
+  assert.notEqual(p1.style.flowColors[0], p2.style.flowColors[0]);
+
+  const merged = mergeParts([p1, p2]);
+  assert.equal(merged.notes.length, 2);
+  assert.equal(merged.notes[0].partId, 'p2');
+  assert.equal(merged.notes[0].midi, 48);
+  assert.equal(merged.notes[1].partId, 'p1');
+  assert.equal(merged.notes[1].midi, 72);
+  assert.equal(merged.partsById.p1.muted, false);
+  assert.equal(merged.partsById.p2.muted, true);
+  assert.ok(merged.duration >= b.duration);
+  assert.ok(merged.grid.at(-1).t >= merged.duration);
 });
