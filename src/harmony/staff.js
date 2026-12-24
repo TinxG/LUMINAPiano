@@ -490,18 +490,23 @@ export function computeHarmonyLayout({ width, hitY, scale = 1, x = 0.5, y = 0.08
   const padX = 22 * baseScale;
   const padY = 14 * baseScale;
   const gap = 24 * baseScale;
-  const minChordSlot = 112 * baseScale;
-  const chordSlotW = Math.max(minChordSlot, chordWidth + 8 * baseScale);
-  const boxW = padX * 2 + staffW + gap + chordSlotW;
+  const minChordSlot = 128 * baseScale;
+  const anchorBoxW = padX * 2 + staffW + gap + minChordSlot;
   const boxH = padY * 2 + staffH;
 
   const margin = Math.max(10, Math.min(20, width * 0.015));
-  const availW = Math.max(0, width - boxW - margin * 2);
+  const availW = Math.max(0, width - anchorBoxW - margin * 2);
   const availH = Math.max(0, hitY - boxH - margin * 2);
   const normX = Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0.5));
   const normY = Math.max(0, Math.min(1, Number.isFinite(y) ? y : 0.08));
+  // Anchor left edge strictly to fixed anchorBoxW so the Grand Staff never shifts when chords widen
   const boxX = Math.round(margin + normX * availW);
   const boxY = Math.round(margin + normY * availH);
+
+  const maxBoxW = Math.max(anchorBoxW, width - margin - boxX);
+  const desiredBoxW = padX * 2 + staffW + gap + Math.max(minChordSlot, chordWidth + 10 * baseScale);
+  const boxW = Math.min(maxBoxW, desiredBoxW);
+  const maxChordW = Math.max(40 * baseScale, boxW - padX * 2 - staffW - gap - 8 * baseScale);
 
   return {
     baseScale,
@@ -516,6 +521,7 @@ export function computeHarmonyLayout({ width, hitY, scale = 1, x = 0.5, y = 0.08
     boxY,
     boxW,
     boxH,
+    maxChordW,
     margin,
     availW,
     availH
@@ -542,7 +548,7 @@ export function drawHarmonyOverlay(ctx, {
   const probeScale = Math.min(scale, Math.max(0.55, hitY / 380), Math.max(0.6, width / 960));
   const measuredChord = chord && chord.root ? measureChordSymbol(ctx, chord, 54 * probeScale) : { width: 0 };
   const layout = computeHarmonyLayout({ width, hitY, scale, x, y, chordWidth: measuredChord.width });
-  const { baseScale, s, rootSize, padX, padY, gap, boxX, boxY, boxW, boxH } = layout;
+  const { baseScale, s, rootSize, padX, padY, gap, boxX, boxY, boxW, boxH, maxChordW } = layout;
 
   ctx.save();
   ctx.globalAlpha = opacity;
@@ -579,11 +585,13 @@ export function drawHarmonyOverlay(ctx, {
 
   if (chord && chord.root && chordAlpha > 0.01) {
     const chordX = staffX + staffMetrics.width + gap;
-    const baselineY = staffMetrics.centerY + rootSize * 0.33;
+    const fitScale = measuredChord.width > maxChordW ? maxChordW / measuredChord.width : 1;
+    const drawSize = rootSize * fitScale;
+    const baselineY = staffMetrics.centerY + drawSize * 0.33;
     ctx.save();
     ctx.shadowColor = rgba(color, 0.34);
     ctx.shadowBlur = 12 * baseScale;
-    drawChordSymbol(ctx, chord, chordX, baselineY, rootSize, color, chordAlpha);
+    drawChordSymbol(ctx, chord, chordX, baselineY, drawSize, color, chordAlpha);
     ctx.restore();
   }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectChord } from '../src/harmony/detect.js';
+import { computeHarmonyLayout } from '../src/harmony/staff.js';
 
 test('detects triads, inversions, and single notes', () => {
   assert.equal(detectChord([60]).label, 'C');
@@ -57,4 +58,15 @@ test('respects sharp vs flat accidental preference', () => {
   assert.equal(flatSingle.label, 'Db');
   const sharpSingle = detectChord([61], { accidental: 'sharp' });
   assert.equal(sharpSingle.label, 'C#');
+});
+
+test('harmony layout anchors Grand Staff left edge and expands only rightward', () => {
+  const empty = computeHarmonyLayout({ width: 1280, hitY: 560, scale: 1, x: 0.5, y: 0.1, chordWidth: 0 });
+  const short = computeHarmonyLayout({ width: 1280, hitY: 560, scale: 1, x: 0.5, y: 0.1, chordWidth: 45 });
+  const wide = computeHarmonyLayout({ width: 1280, hitY: 560, scale: 1, x: 0.5, y: 0.1, chordWidth: 260 });
+
+  assert.equal(empty.boxX, short.boxX);
+  assert.equal(empty.boxX, wide.boxX);
+  assert.equal(empty.boxY, wide.boxY);
+  assert.ok(wide.boxW > short.boxW);
 });
