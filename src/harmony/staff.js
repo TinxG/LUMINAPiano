@@ -481,20 +481,7 @@ function drawChordSymbol(ctx, chord, x, baselineY, rootSize, color, alpha = 1) {
   return m.width;
 }
 
-export function drawHarmonyOverlay(ctx, {
-  width,
-  hitY,
-  color,
-  opacity = 0.9,
-  scale = 1,
-  position = 'top-center',
-  backdrop = true,
-  notes = [],
-  chord = null,
-  chordAlpha = 1
-}) {
-  if (opacity <= 0.01 || width < 320 || hitY < 140) return;
-
+export function computeHarmonyLayout({ width, hitY, scale = 1, x = 0.5, y = 0.08, chordWidth = 0 }) {
   const baseScale = Math.min(scale, Math.max(0.55, hitY / 380), Math.max(0.6, width / 960));
   const s = 8.4 * baseScale;
   const staffW = s * 14.5;
@@ -503,35 +490,78 @@ export function drawHarmonyOverlay(ctx, {
   const padX = 22 * baseScale;
   const padY = 14 * baseScale;
   const gap = 24 * baseScale;
-
-  const measuredChord = chord && chord.root ? measureChordSymbol(ctx, chord, rootSize) : { width: 0 };
   const minChordSlot = 112 * baseScale;
-  const chordSlotW = Math.max(minChordSlot, measuredChord.width + 8 * baseScale);
-
+  const chordSlotW = Math.max(minChordSlot, chordWidth + 8 * baseScale);
   const boxW = padX * 2 + staffW + gap + chordSlotW;
   const boxH = padY * 2 + staffH;
 
-  let boxX;
-  const margin = Math.max(18, Math.min(34, width * 0.025));
-  if (position === 'top-right') {
-    boxX = Math.max(margin, width - boxW - margin);
-  } else {
-    boxX = Math.round((width - boxW) / 2);
-  }
-  const minTopY = position === 'top-right' ? 54 : 18;
-  const boxY = Math.max(minTopY, Math.min(56, hitY * 0.08));
+  const margin = Math.max(10, Math.min(20, width * 0.015));
+  const availW = Math.max(0, width - boxW - margin * 2);
+  const availH = Math.max(0, hitY - boxH - margin * 2);
+  const normX = Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0.5));
+  const normY = Math.max(0, Math.min(1, Number.isFinite(y) ? y : 0.08));
+  const boxX = Math.round(margin + normX * availW);
+  const boxY = Math.round(margin + normY * availH);
+
+  return {
+    baseScale,
+    s,
+    staffW,
+    staffH,
+    rootSize,
+    padX,
+    padY,
+    gap,
+    boxX,
+    boxY,
+    boxW,
+    boxH,
+    margin,
+    availW,
+    availH
+  };
+}
+
+export function drawHarmonyOverlay(ctx, {
+  width,
+  hitY,
+  color,
+  opacity = 0.9,
+  scale = 1,
+  x = 0.5,
+  y = 0.08,
+  backdrop = true,
+  hovered = false,
+  dragging = false,
+  notes = [],
+  chord = null,
+  chordAlpha = 1
+}) {
+  if (opacity <= 0.01 || width < 320 || hitY < 140) return null;
+
+  const probeScale = Math.min(scale, Math.max(0.55, hitY / 380), Math.max(0.6, width / 960));
+  const measuredChord = chord && chord.root ? measureChordSymbol(ctx, chord, 54 * probeScale) : { width: 0 };
+  const layout = computeHarmonyLayout({ width, hitY, scale, x, y, chordWidth: measuredChord.width });
+  const { baseScale, s, rootSize, padX, padY, gap, boxX, boxY, boxW, boxH } = layout;
 
   ctx.save();
   ctx.globalAlpha = opacity;
 
   if (backdrop) {
-    ctx.fillStyle = 'rgba(7, 10, 18, 0.56)';
+    ctx.fillStyle = dragging ? 'rgba(10, 14, 24, 0.72)' : 'rgba(7, 10, 18, 0.56)';
     if (roundRect(ctx, boxX, boxY, boxW, boxH, 16 * baseScale)) {
       ctx.fill();
-      ctx.strokeStyle = rgba(color, 0.24);
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = rgba(color, dragging ? 0.78 : (hovered ? 0.5 : 0.24));
+      ctx.lineWidth = dragging ? 1.5 : 1;
       ctx.stroke();
     }
+  } else if (hovered || dragging) {
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = rgba(color, dragging ? 0.75 : 0.45);
+    ctx.lineWidth = 1.2;
+    if (roundRect(ctx, boxX, boxY, boxW, boxH, 16 * baseScale)) ctx.stroke();
+    ctx.restore();
   }
 
   const staffX = boxX + padX + s * 0.9;
@@ -558,4 +588,13 @@ export function drawHarmonyOverlay(ctx, {
   }
 
   ctx.restore();
+  return {
+    x: boxX,
+    y: boxY,
+    w: boxW,
+    h: boxH,
+    margin: layout.margin,
+    availW: layout.availW,
+    availH: layout.availH
+  };
 }

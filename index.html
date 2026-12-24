@@ -82,7 +82,7 @@
       </summary>
       <div class="sec-body">
         <label class="chk"><input id="chk-harmony-enabled" type="checkbox" /> 开启和声识别（五线谱与和弦名）</label>
-        <p class="hint">实时识别弹奏或播放中的和弦，在大谱表上以全音符显示并在旁标注和弦名称，录制与导出视频也会保留。</p>
+        <p class="hint">实时识别弹奏或播放中的和弦，开启后可在主画面直接拖动窗口调整位置（双击回中），录制与导出视频也会保留。</p>
         <div class="palette-head">
           <span>五线谱与文字颜色</span>
           <button id="harmony-theme" type="button" class="text-btn">跟随主题</button>
@@ -92,11 +92,6 @@
         <input id="harmony-opacity" type="range" min="15" max="100" value="90" />
         <label class="lbl"><span>显示大小</span><span id="harmony-scale-label">100%</span></label>
         <input id="harmony-scale" type="range" min="70" max="140" value="100" />
-        <label class="lbl" for="harmony-pos">显示位置</label>
-        <select id="harmony-pos">
-          <option value="top-center">顶部居中</option>
-          <option value="top-right">右上角</option>
-        </select>
         <label class="lbl" for="harmony-acc">升降号偏好</label>
         <select id="harmony-acc">
           <option value="auto">自动（随和弦调性）</option>

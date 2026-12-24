@@ -145,7 +145,6 @@ const els = {
   harmonyOpacityLabel: $('harmony-opacity-label'),
   harmonyScale: $('harmony-scale'),
   harmonyScaleLabel: $('harmony-scale-label'),
-  harmonyPos: $('harmony-pos'),
   harmonyAcc: $('harmony-acc'),
   harmonySource: $('harmony-source'),
   harmonyBackdrop: $('chk-harmony-backdrop')
@@ -681,7 +680,6 @@ function applySettings() {
   els.harmonyOpacityLabel.textContent = `${settings.harmony.opacity}%`;
   els.harmonyScale.value = String(settings.harmony.scale);
   els.harmonyScaleLabel.textContent = `${settings.harmony.scale}%`;
-  els.harmonyPos.value = settings.harmony.position;
   els.harmonyAcc.value = settings.harmony.accidental;
   els.harmonySource.value = settings.harmony.source;
   els.harmonyBackdrop.checked = settings.harmony.backdrop;
@@ -1097,6 +1095,7 @@ async function exportSongVideo() {
 
 function bindPointer() {
   const pointers = new Map();
+  let harmonyDrag = null;
   const pos = (event) => {
     const rect = canvas.getBoundingClientRect();
     return [event.clientX - rect.left, event.clientY - rect.top];
@@ -1111,6 +1110,20 @@ function bindPointer() {
     if (event.button !== 0) return;
     engine.resume();
     const [x, y] = pos(event);
+    if (renderer.hitTestHarmony(x, y)) {
+      const bounds = renderer.getHarmonyBounds();
+      if (bounds) {
+        harmonyDrag = {
+          pointerId: event.pointerId,
+          offsetX: x - bounds.x,
+          offsetY: y - bounds.y
+        };
+        renderer.setHarmonyDragging(true);
+        canvas.style.cursor = 'grabbing';
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
     const midi = renderer.hitTest(x, y);
     if (midi == null) return;
     pointers.set(event.pointerId, midi);
@@ -1119,7 +1132,15 @@ function bindPointer() {
   });
   canvas.addEventListener('pointermove', (event) => {
     const [x, y] = pos(event);
-    const midi = renderer.hitTest(x, y);
+    if (harmonyDrag && harmonyDrag.pointerId === event.pointerId) {
+      const next = renderer.dragHarmonyTo(x - harmonyDrag.offsetX, y - harmonyDrag.offsetY);
+      settings.harmony = sanitizeHarmonyConfig({ ...settings.harmony, x: next.x, y: next.y });
+      return;
+    }
+    const overHarmony = !pointers.size && renderer.hitTestHarmony(x, y);
+    renderer.setHarmonyHovered(overHarmony);
+    canvas.style.cursor = overHarmony ? 'grab' : '';
+    const midi = overHarmony ? null : renderer.hitTest(x, y);
     renderer.setHovered(midi);
     if (!pointers.has(event.pointerId)) return;
     const prev = pointers.get(event.pointerId);
@@ -1129,6 +1150,16 @@ function bindPointer() {
     if (midi != null) engine.inputNoteOn(midi, velocityFrom(y));
   });
   const release = (event) => {
+    if (harmonyDrag && harmonyDrag.pointerId === event.pointerId) {
+      harmonyDrag = null;
+      renderer.setHarmonyDragging(false);
+      const [x, y] = pos(event);
+      const overHarmony = renderer.hitTestHarmony(x, y);
+      renderer.setHarmonyHovered(overHarmony);
+      canvas.style.cursor = overHarmony ? 'grab' : '';
+      saveSettings();
+      return;
+    }
     const prev = pointers.get(event.pointerId);
     pointers.delete(event.pointerId);
     renderer.setHovered(null);
@@ -1136,6 +1167,12 @@ function bindPointer() {
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('dblclick', (event) => {
+    if (exportPhase) return;
+    const [x, y] = pos(event);
+    if (!renderer.hitTestHarmony(x, y)) return;
+    updateHarmony({ x: HARMONY_DEFAULTS.x, y: HARMONY_DEFAULTS.y });
+  });
 }
 
 function bindKeys() {
@@ -1336,7 +1373,6 @@ function bindControls() {
     els.harmonyScaleLabel.textContent = `${scale}%`;
     updateHarmony({ scale });
   };
-  els.harmonyPos.onchange = () => updateHarmony({ position: els.harmonyPos.value });
   els.harmonyAcc.onchange = () => updateHarmony({ accidental: els.harmonyAcc.value });
   els.harmonySource.onchange = () => updateHarmony({ source: els.harmonySource.value });
   els.harmonyBackdrop.onchange = () => updateHarmony({ backdrop: els.harmonyBackdrop.checked });

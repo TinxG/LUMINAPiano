@@ -676,8 +676,9 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (songRef || playing) {
-      const harmonyTopCenter = harmony.isEnabled() && harmony.getConfig().position === 'top-center';
-      if (!playing && !harmonyTopCenter) {
+      const hb = harmony.getBounds();
+      const harmonyClashesTitle = harmony.isEnabled() && hb && hb.y < 64 && hb.x < width / 2 + 120 && hb.x + hb.w > width / 2 - 120;
+      if (!playing && !harmonyClashesTitle) {
         ctx.font = '600 22px "Noto Sans SC", "Microsoft YaHei", sans-serif';
         ctx.fillStyle = 'rgba(255,255,255,0.92)';
         ctx.fillText(songRef?.title || '自由演奏', width / 2, 36);
@@ -893,7 +894,7 @@ export function createRenderer(canvas) {
         }
       }
       harmony.update(activeMidis, dt);
-      harmony.draw(ctx, { width, hitY, themeAccent: theme.accent });
+      harmony.draw(ctx, { width, hitY, themeAccent: theme.accent, interactive: !exportCanvas });
     }
     drawHud(songTime, playing, now);
   }
@@ -986,6 +987,21 @@ export function createRenderer(canvas) {
     },
     setHarmony(config) {
       harmony.setConfig(config);
+    },
+    hitTestHarmony(x, y) {
+      return harmony.hitTest(x, y);
+    },
+    getHarmonyBounds() {
+      return harmony.getBounds();
+    },
+    setHarmonyHovered(value) {
+      harmony.setHovered(value);
+    },
+    setHarmonyDragging(value) {
+      harmony.setDragging(value);
+    },
+    dragHarmonyTo(boxX, boxY) {
+      return harmony.dragTo(boxX, boxY);
     },
     setPartStyles(parts) {
       partStyles.clear();
