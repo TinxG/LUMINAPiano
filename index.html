@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>LUMINA 流光钢琴</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Oxanium:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" href="/LUMINAPiano/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/LUMINAPiano/favicon.ico" sizes="32x32" />
+  <script type="module" crossorigin src="/LUMINAPiano/assets/index-CLcP2Dpa.js"></script>
+  <link rel="stylesheet" crossorigin href="/LUMINAPiano/assets/index-Cq4PheCf.css">
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <div id="welcome">
+    <p class="welcome-title">流光钢琴</p>
+    <p class="welcome-sub">开源让世界更美好</p>
+  </div>
+  <button id="btn-open" type="button" title="打开菜单">菜单</button>
+  <aside id="panel">
+    <header class="brand">
+      <div class="logo-mark">L</div>
+      <div>
+        <h1>LUMINA</h1>
+        <p>流光钢琴</p>
+      </div>
+      <button id="btn-collapse" type="button">收起</button>
+    </header>
+
+    <div class="panel-scroll">
+    <details class="sec" data-sec="song" open>
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">曲目</span>
+        <span id="sec-meta-song" class="sec-meta">未导入</span>
+      </summary>
+      <div class="sec-body">
+        <div class="row">
+          <button id="btn-midi" type="button">导入 MIDI</button>
+          <button id="btn-add-part" type="button">添加声部</button>
+        </div>
+        <div class="row sub-row">
+          <button id="btn-demo" type="button">演示曲</button>
+          <button id="btn-song-clear" type="button">清除</button>
+        </div>
+        <p id="song-meta" class="status">还没有曲目</p>
+        <div class="row transport">
+          <button id="btn-play" class="primary" type="button">播放</button>
+          <button id="btn-stop" type="button">停止</button>
+        </div>
+        <input id="seek" type="range" min="0" max="1" step="0.01" value="0" />
+        <div class="split"><span id="time-label">0:00 / 0:00</span><label class="chk inline"><input id="chk-loop" type="checkbox" /> 循环</label></div>
+        <label class="lbl"><span>播放速度</span><span id="speed-label">1.00×</span></label>
+        <input id="speed" type="range" min="50" max="150" step="1" value="100" />
+        <label class="lbl"><span>曲目音量</span><span id="volume-label">82%</span></label>
+        <input id="volume" type="range" min="0" max="100" value="82" />
+        <label class="chk"><input id="chk-guide" type="checkbox" checked /> 音游模式播放提示音</label>
+        <label class="chk"><input id="chk-drums" type="checkbox" /> 包含打击乐通道</label>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="parts">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">声部与视觉</span>
+        <span id="sec-meta-parts" class="sec-meta">无声部</span>
+      </summary>
+      <div class="sec-body">
+        <p id="parts-empty" class="hint">导入 1 个或多个 MIDI 文件作为声部。同一文件在主视图上颜色与特效一致，可点开每个声部单独自定义视觉效果。</p>
+        <div id="parts-list" class="parts-list"></div>
+        <button id="btn-parts-add" type="button" class="wide subtle">＋ 添加 MIDI 声部</button>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="harmony">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">和声识别</span>
+        <span id="sec-meta-harmony" class="sec-meta">已关闭</span>
+      </summary>
+      <div class="sec-body">
+        <label class="chk"><input id="chk-harmony-enabled" type="checkbox" /> 开启和声识别（五线谱与和弦名）</label>
+        <p class="hint">实时识别弹奏或播放中的和弦，开启后可在主画面直接拖动窗口调整位置（双击回中），录制与导出视频也会保留。</p>
+        <div class="palette-head">
+          <span>五线谱与文字颜色</span>
+          <button id="harmony-theme" type="button" class="text-btn">跟随主题</button>
+        </div>
+        <div id="harmony-swatches" class="swatches"></div>
+        <label class="lbl"><span>透明度</span><span id="harmony-opacity-label">90%</span></label>
+        <input id="harmony-opacity" type="range" min="15" max="100" value="90" />
+        <label class="lbl"><span>显示大小</span><span id="harmony-scale-label">100%</span></label>
+        <input id="harmony-scale" type="range" min="70" max="140" value="100" />
+        <label class="lbl" for="harmony-acc">升降号偏好</label>
+        <select id="harmony-acc">
+          <option value="auto">自动（随和弦调性）</option>
+          <option value="sharp">偏升号 (♯)</option>
+          <option value="flat">偏降号 (♭)</option>
+        </select>
+        <label class="lbl" for="harmony-source">识别来源</label>
+        <select id="harmony-source">
+          <option value="all">实时弹奏 + 曲目播放</option>
+          <option value="live">仅实时弹奏</option>
+        </select>
+        <label class="chk"><input id="chk-harmony-backdrop" type="checkbox" checked /> 半透明底板（增强可读性）</label>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="mode">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">模式</span>
+        <span id="sec-meta-mode" class="sec-meta">自由演奏</span>
+      </summary>
+      <div class="sec-body">
+        <div class="seg" id="mode-seg">
+          <button type="button" data-mode="free" class="active">自由演奏</button>
+          <button type="button" data-mode="auto">自动演奏</button>
+          <button type="button" data-mode="rhythm">音游模式</button>
+        </div>
+        <p class="hint">自由演奏是实时瀑布光效。自动演奏会把 MIDI 画成下落光轨。音游模式需要自己打点，并统计准确率。</p>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="visual">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">画面</span>
+        <span id="sec-meta-visual" class="sec-meta">霓虹音游</span>
+      </summary>
+      <div class="sec-body">
+        <div class="row">
+          <button id="btn-bg" type="button">导入背景</button>
+          <button id="btn-bg-clear" type="button">清除</button>
+        </div>
+        <label class="lbl"><span>背景暗度</span><span id="dark-label">42%</span></label>
+        <input id="darkness" type="range" min="0" max="80" value="42" />
+        <label class="lbl"><span>背景模糊</span><span id="blur-label">0</span></label>
+        <input id="blur" type="range" min="0" max="16" value="0" />
+        <label class="lbl"><span>键盘位置</span><span id="lift-label">32</span></label>
+        <input id="lift" type="range" min="0" max="160" value="32" />
+        <label class="lbl" for="theme">主题</label>
+        <select id="theme">
+          <option value="neon">霓虹音游</option>
+          <option value="aurora">极光</option>
+          <option value="cyber">赛博网格</option>
+          <option value="concert">暖金演奏</option>
+        </select>
+        <label class="lbl" for="particle">全局粒子</label>
+        <select id="particle">
+          <option value="0">柔和</option>
+          <option value="1">标准</option>
+          <option value="2">华丽</option>
+          <option value="3">极致</option>
+        </select>
+        <div class="palette-head">
+          <span>全局瀑布流</span>
+          <button id="flow-theme" type="button" class="text-btn">跟随主题</button>
+        </div>
+        <div id="flow-swatches" class="swatches"></div>
+        <div class="palette-head">
+          <span>全局烟雾粒子</span>
+          <button id="smoke-theme" type="button" class="text-btn">跟随主题</button>
+        </div>
+        <div id="smoke-swatches" class="swatches"></div>
+        <label class="lbl"><span>音符流速</span><span id="flow-label">较快</span></label>
+        <input id="flow" type="range" min="0" max="100" value="78" />
+        <label class="chk"><input id="chk-labels" type="checkbox" checked /> 显示音名</label>
+        <label class="chk"><input id="chk-grid" type="checkbox" checked /> 背景线</label>
+        <label class="chk"><input id="chk-bg-pulse" type="checkbox" /> 背景光跟随音乐</label>
+        <label class="chk"><input id="chk-clean" type="checkbox" /> 纯净画面（导出时不画文字）</label>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="video">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">视频</span>
+        <span id="sec-meta-video" class="sec-meta">60 帧</span>
+      </summary>
+      <div class="sec-body">
+        <label class="lbl" for="export-fps">导出帧数</label>
+        <select id="export-fps">
+          <option value="60">60 帧</option>
+          <option value="30">30 帧</option>
+        </select>
+        <label class="chk"><input id="chk-export-audio" type="checkbox" checked /> 导出声音</label>
+        <div class="row sub-row">
+          <button id="btn-video" type="button">录制画面</button>
+          <button id="btn-export-video" type="button">导出整曲视频</button>
+        </div>
+        <p class="hint">整曲导出为 1080p MP4，可选 30 或 60 帧，也可以关掉声音。不用等曲子播完。画面会边导出边写入这个浏览器，可以先去别的窗口，不要关闭这个页面。完成后自动弹出下载；如果页面被关掉，重新打开还能再保存一次。</p>
+        <button id="btn-full" type="button" class="wide">全屏</button>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="midi">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">电钢琴</span>
+        <span id="sec-meta-midi" class="sec-meta">未连接</span>
+      </summary>
+      <div class="sec-body">
+        <p class="hint">用 USB 连接电钢琴，浏览器弹出权限时选择允许。请使用 Chrome 或 Edge。</p>
+        <label class="lbl" for="midi-select">输入设备</label>
+        <div class="row">
+          <select id="midi-select"><option value="*">全部设备</option></select>
+          <button id="btn-midi-refresh" type="button">刷新</button>
+        </div>
+        <p id="midi-status" class="status">正在查找设备…</p>
+        <label class="chk"><input id="chk-live" type="checkbox" /> 电脑发声（电钢琴自己有声音时建议关闭）</label>
+      </div>
+    </details>
+
+    <details class="sec" data-sec="record">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">录音与键盘</span>
+        <span id="sec-meta-record" class="sec-meta">C4 – F5</span>
+      </summary>
+      <div class="sec-body">
+        <div class="row">
+          <button id="btn-rec" type="button">录制演奏</button>
+          <button id="btn-export-midi" type="button">导出 MIDI</button>
+        </div>
+        <div class="oct">
+          <span>电脑键盘</span>
+          <button id="btn-oct-down" type="button">－</button>
+          <strong id="octave-label">C4 – F5</strong>
+          <button id="btn-oct-up" type="button">＋</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec help" data-sec="help">
+      <summary class="sec-head">
+        <span class="sec-chevron" aria-hidden="true"></span>
+        <span class="sec-title">快捷键与琴声</span>
+        <span class="sec-meta">说明</span>
+      </summary>
+      <div class="sec-body">
+        <p>空格 播放 / 暂停 · Esc 停止 · 1 2 3 切换模式</p>
+        <p>R 录制 MIDI · V 录制画面 · Z X 升降八度</p>
+        <p>按住 Shift 时电脑键盘力度更轻。鼠标也可以直接点琴键。</p>
+        <p>琴声：<a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noreferrer">Salamander Grand Piano</a>，Alexander Holm 录制，<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>。</p>
+      </div>
+    </details>
+    </div>
+  </aside>
+
+  <div id="rec-badge" hidden><i></i><span>REC</span></div>
+  <div id="export-mask" hidden role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <div class="export-card">
+      <h2 id="export-title">正在导出视频</h2>
+      <p id="export-note">正在直接渲染整曲，并写入磁盘。可以先去别的窗口，不要关闭这个页面。完成后会自动弹出下载。</p>
+      <div class="export-track" aria-hidden="true"><span id="export-bar-fill"></span></div>
+      <p id="export-progress">0%</p>
+      <div id="export-actions" class="export-actions" hidden>
+        <button id="btn-export-save" type="button" class="primary">保存视频</button>
+        <button id="btn-export-done" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast" role="status"></div>
+  <div id="dropmask" hidden>松开即可导入 MIDI（支持多声部）或背景图片</div>
+  <input id="file-midi" type="file" accept=".mid,.midi,audio/midi" multiple hidden />
+  <input id="file-bg" type="file" accept="image/*" hidden />
+</body>
+</html>
