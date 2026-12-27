@@ -54,6 +54,10 @@ export function createEngine() {
     return mode === 'auto' || (mode === 'rhythm' && guide);
   }
 
+  function isPartMuted(partId) {
+    return !!(partId && song?.partsById?.[partId]?.muted);
+  }
+
   function schedule() {
     if (!playing || !song || !synth.isReady()) return;
     const time = getSongTime();
@@ -62,7 +66,7 @@ export function createEngine() {
     const scale = mode === 'rhythm' ? 0.4 : 1;
     while (schedCursor < song.notes.length && song.notes[schedCursor].start <= horizon) {
       const note = song.notes[schedCursor++];
-      if (!audible || note.start < time - 0.04) continue;
+      if (!audible || note.start < time - 0.04 || isPartMuted(note.partId)) continue;
       const delay = Math.max(0, (note.start - time) / speed);
       synth.playScheduled(note.midi, note.velocity, ctx.currentTime + delay, Math.max(0.05, (note.end - note.start) / speed), scale);
     }
@@ -175,6 +179,11 @@ export function createEngine() {
     },
     setGuide(value) {
       guide = !!value;
+      if (!playing || !song) return;
+      synth.stopScheduled();
+      schedCursor = lowerBound(song.notes, getSongTime() - 0.001);
+    },
+    refreshSchedule() {
       if (!playing || !song) return;
       synth.stopScheduled();
       schedCursor = lowerBound(song.notes, getSongTime() - 0.001);

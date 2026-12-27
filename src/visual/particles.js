@@ -61,6 +61,7 @@ export function createParticles() {
     particle.grow = 0;
     particle.jitter = 0;
     particle.dim = 1;
+    particle.gravity = 360;
     particle.ox = data.x;
     particle.oy = data.y;
     Object.assign(particle, data);
@@ -68,8 +69,155 @@ export function createParticles() {
     alive.push(particle);
   }
 
-  function emit({ x, y, hex, velocity = 0.6, scale = 1, flash = false }) {
+  function emit({ x, y, hex, velocity = 0.6, scale = 1, flash = false, style = 'flow' }) {
+    if (scale <= 0) return;
     const color = hex || palette[0] || '#ffffff';
+    if (style === 'crystal') {
+      const sparks = Math.max(3, Math.round((6 + velocity * 5) * scale));
+      for (let i = 0; i < sparks; i++) {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.15;
+        const speed = 150 + Math.random() * 190 * (0.7 + velocity * 0.45);
+        spawn({
+          type: 'spark',
+          x: x + (Math.random() - 0.5) * 18,
+          y: y - Math.random() * 4,
+          vx: Math.cos(angle) * speed * 0.6,
+          vy: Math.sin(angle) * speed,
+          life: 0.24 + Math.random() * 0.24,
+          hex: Math.random() < 0.35 ? '#ffffff' : color,
+          size: 1.4 + Math.random() * 1.2,
+          gravity: 110
+        });
+      }
+      const motes = Math.max(2, Math.round((5 + velocity * 5) * scale));
+      for (let i = 0; i < motes; i++) {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.85;
+        const speed = 115 + Math.random() * 145 * (0.75 + velocity * 0.4);
+        spawn({
+          type: 'mote',
+          x: x + (Math.random() - 0.5) * 20,
+          y: y - Math.random() * 6,
+          vx: Math.cos(angle) * speed * 0.35,
+          vy: Math.sin(angle) * speed,
+          life: 0.55 + Math.random() * 0.35,
+          hex: color,
+          size: 1.5 + Math.random() * 1.6,
+          jitter: 48,
+          spin: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 4),
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+      if (flash) {
+        spawn({
+          type: 'flash',
+          x,
+          y: y - 2,
+          vx: 0,
+          vy: -16,
+          life: 0.14,
+          hex: color,
+          size: 13 + velocity * 8
+        });
+      }
+      return;
+    }
+
+    if (style === 'ember') {
+      const wisps = Math.max(3, Math.round((6 + velocity * 4) * scale));
+      for (let i = 0; i < wisps; i++) {
+        const lean = (Math.random() - 0.5) * 2.1;
+        const speed = 18 + Math.random() * 32;
+        spawn({
+          type: 'ink',
+          x: x + (Math.random() - 0.5) * 62,
+          y: y - Math.random() * 18,
+          vx: Math.sin(lean) * speed * 0.65,
+          vy: -speed * (0.16 + Math.random() * 0.22),
+          life: 0.78 + Math.random() * 0.48,
+          hex: color,
+          size: 22 + Math.random() * 18,
+          grow: 44 + Math.random() * 26,
+          jitter: 135 + Math.random() * 90,
+          spin: (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 4.5),
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+      const motes = Math.max(3, Math.round((8 + velocity * 7) * scale));
+      for (let i = 0; i < motes; i++) {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+        const speed = 110 + Math.random() * 155 * (0.8 + velocity * 0.45);
+        spawn({
+          type: 'mote',
+          x: x + (Math.random() - 0.5) * 34,
+          y: y - Math.random() * 8,
+          vx: Math.cos(angle) * speed * 0.48,
+          vy: Math.sin(angle) * speed,
+          life: 0.76 + Math.random() * 0.46,
+          hex: color,
+          size: 1.9 + Math.random() * 2.1,
+          jitter: 120 + Math.random() * 80,
+          spin: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 5),
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+      if (flash) {
+        spawn({
+          type: 'flash',
+          x,
+          y: y - 2,
+          vx: 0,
+          vy: -14,
+          life: 0.22,
+          hex: color,
+          size: 16 + velocity * 10
+        });
+      }
+      return;
+    }
+
+    if (style === 'silk') {
+      const wisps = Math.max(2, Math.round((3 + velocity * 2.5) * scale));
+      for (let i = 0; i < wisps; i++) {
+        const lean = (Math.random() - 0.5) * 1.5;
+        const speed = 10 + Math.random() * 16;
+        spawn({
+          type: 'ink',
+          x: x + (Math.random() - 0.5) * 44,
+          y: y - Math.random() * 14,
+          vx: Math.sin(lean) * speed * 0.45,
+          vy: -speed * (0.14 + Math.random() * 0.16),
+          life: 0.72 + Math.random() * 0.45,
+          hex: color,
+          size: 16 + Math.random() * 14,
+          grow: 26 + Math.random() * 18,
+          jitter: 58 + Math.random() * 42,
+          spin: (Math.random() < 0.5 ? -1 : 1) * (3.2 + Math.random() * 2.4),
+          phase: Math.random() * Math.PI * 2,
+          dim: 0.68
+        });
+      }
+      const motes = Math.max(1, Math.round((3 + velocity * 2.5) * scale));
+      for (let i = 0; i < motes; i++) {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.9;
+        const speed = 55 + Math.random() * 75 * (0.7 + velocity * 0.3);
+        spawn({
+          type: 'mote',
+          x: x + (Math.random() - 0.5) * 24,
+          y: y - Math.random() * 6,
+          vx: Math.cos(angle) * speed * 0.35,
+          vy: Math.sin(angle) * speed,
+          life: 0.72 + Math.random() * 0.38,
+          hex: color,
+          size: 1.2 + Math.random() * 1.1,
+          jitter: 48,
+          spin: (Math.random() < 0.5 ? -1 : 1) * (3.5 + Math.random() * 2.5),
+          phase: Math.random() * Math.PI * 2,
+          dim: 0.62
+        });
+      }
+      return;
+    }
+
     const wisps = Math.max(2, Math.round((4 + velocity * 3) * scale));
     for (let i = 0; i < wisps; i++) {
       const lean = (Math.random() - 0.5) * 1.8;
@@ -121,7 +269,8 @@ export function createParticles() {
     }
   }
 
-  function burst({ x, y, ci = 0, vel = 80, level = 1, big = false, hex }) {
+  function burst({ x, y, ci = 0, vel = 80, level = 1, big = false, hex, style = 'flow' }) {
+    if (level <= 0) return;
     const velocity = Math.max(0.25, Math.min(1, vel / 127));
     emit({
       x,
@@ -129,13 +278,15 @@ export function createParticles() {
       hex: hex || palette[ci % palette.length],
       velocity,
       scale: level * (big ? 1.28 : 1),
-      flash: true
+      flash: true,
+      style
     });
   }
 
-  function puff({ x, y, hex, vel = 70 }) {
+  function puff({ x, y, hex, vel = 70, level = 1, style = 'flow' }) {
+    if (level <= 0) return;
     const velocity = Math.max(0.25, Math.min(1, vel / 127));
-    emit({ x, y, hex, velocity, scale: 0.58, flash: false });
+    emit({ x, y, hex, velocity, scale: 0.58 * level, flash: false, style });
   }
 
   function miss({ x, y }) {
@@ -218,7 +369,7 @@ export function createParticles() {
         continue;
       }
       if (particle.type === 'spark') {
-        particle.vy += 360 * dt;
+        particle.vy += (particle.gravity ?? 360) * dt;
         particle.vx *= Math.exp(-dt * 1.3);
       } else if (particle.type === 'ink') {
         drift(particle, dt, 120, 6, 1.05);

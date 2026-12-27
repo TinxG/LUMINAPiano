@@ -1,3 +1,4 @@
+import { createHarmony } from '../harmony/index.js';
 import { createLayout, hitTest } from '../piano/layout.js';
 import { clamp, formatTime, lowerBound, rgba, roundRect } from '../util.js';
 import { getTheme } from './theme.js';
@@ -21,6 +22,7 @@ export function createRenderer(canvas) {
   let ctx = viewCtx;
   let exportCanvas = null;
   const particles = createParticles();
+  const harmony = createHarmony();
   const stars = Array.from({ length: 90 }, () => ({
     x: Math.random(),
     y: Math.random() * 0.78,
@@ -32,6 +34,7 @@ export function createRenderer(canvas) {
   let theme = getTheme('neon');
   let flowColors = [];
   let smokeColors = [];
+  const partStyles = new Map();
   let dpr = 1;
   let width = 1;
   let height = 1;
@@ -127,15 +130,50 @@ export function createRenderer(canvas) {
     return particles.multiplier(particleLevel);
   }
 
-  function refreshGlow(midi, velocity, retrigger) {
+  function partStyleOf(partId) {
+    return partId ? partStyles.get(partId) || null : null;
+  }
+
+  function isPartVisible(partId) {
+    if (!partId) return true;
+    const style = partStyles.get(partId);
+    if (style && style.visible === false) return false;
+    if (songRef?.partsById?.[partId]?.visible === false) return false;
+    return true;
+  }
+
+  function partParticleMul(partId = null) {
+    const style = partStyleOf(partId);
+    if (style && style.particleLevel != null) {
+      return style.particleLevel < 0 ? 0 : particles.multiplier(style.particleLevel);
+    }
+    return particleMul();
+  }
+
+  function partEffectStyle(partId = null) {
+    return partStyleOf(partId)?.effectStyle || 'flow';
+  }
+
+  function activeChartHold(midi) {
+    const list = chartHolds.get(midi);
+    if (!list || !list.length) return null;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (isPartVisible(list[i].partId)) return list[i];
+    }
+    return null;
+  }
+
+  function refreshGlow(midi, velocity, retrigger, partId = null) {
     const live = liveHolds.has(midi);
-    const chart = chartHolds.get(midi) || 0;
+    const chart = activeChartHold(midi);
     const prev = glow.get(midi);
-    if (live || chart > 0) {
+    if (live || chart) {
+      const ownerPartId = partId != null ? partId : (chart ? chart.partId : null);
       glow.set(midi, {
         held: true,
-        vel: velocity || prev?.vel || liveHolds.get(midi) || 80,
-        color: noteColor('flow', midi),
+        vel: velocity || prev?.vel || liveHolds.get(midi) || chart?.vel || 80,
+        partId: ownerPartId,
+        color: noteColor('flow', midi, ownerPartId),
         level: retrigger ? 0 : 1,
         darkUntil: retrigger ? glowClock + 0.06 : 0
       });
@@ -165,29 +203,42 @@ export function createRenderer(canvas) {
     }
   }
 
-  function paletteOf(kind) {
+  function paletteOf(kind, partId = null) {
+    const style = partStyleOf(partId);
+    if (style) {
+      if (kind === 'smoke') {
+        if (style.smokeColors?.length) return style.smokeColors;
+        if (style.flowColors?.length) return style.flowColors;
+      } else if (style.flowColors?.length) {
+        return style.flowColors;
+      }
+    }
     const custom = kind === 'smoke' ? smokeColors : flowColors;
     return custom.length ? custom : [theme.accent];
   }
 
-  function noteColor(kind, midi) {
-    const colors = paletteOf(kind);
+  function noteColor(kind, midi, partId = null) {
+    const colors = paletteOf(kind, partId);
     if (colors.length === 1) return colors[0];
     const t = (clamp(midi, 21, 108) - 21) / 87;
     return colors[Math.min(colors.length - 1, Math.floor(t * colors.length))];
   }
 
-  function burstAt(midi, velocity, big) {
+  function burstAt(midi, velocity, big, partId = null) {
     const key = layout?.byMidi[clamp(midi, 21, 108)];
     if (!key) return;
-    particles.burst({
-      x: key.x + key.w / 2,
-      y: hitY,
-      hex: noteColor('smoke', midi),
-      vel: velocity,
-      level: particleMul(),
-      big
-    });
+    const mul = partParticleMul(partId);
+    if (mul > 0) {
+      particles.burst({
+        x: key.x + key.w / 2,
+        y: hitY,
+        hex: noteColor('smoke', midi, partId),
+        vel: velocity,
+        level: mul,
+        big,
+        style: partEffectStyle(partId)
+      });
+    }
     energy = Math.min(1, energy + (big ? 0.48 : 0.16) + velocity / 520);
   }
 
@@ -215,27 +266,33 @@ export function createRenderer(canvas) {
       counts[kind]++;
       score += Math.round(SCORE[kind] * (1 + Math.min(combo, 80) / 80));
       comboScale = 1.4;
-      burstAt(note.midi, note.velocity, kind === 'perfect' || note.velocity > 104);
+      burstAt(note.midi, note.velocity, kind === 'perfect' || note.velocity > 104, note.partId || null);
     }
     popJudge(kind);
   }
 
   function chartDown(note, visual) {
-    const again = (chartHolds.get(note.midi) || 0) > 0 || (glow.get(note.midi)?.level || 0) > 0.08;
-    chartHolds.set(note.midi, (chartHolds.get(note.midi) || 0) + 1);
-    releases.push({ time: note.end, midi: note.midi });
-    refreshGlow(note.midi, note.velocity, again);
-    if (visual) burstAt(note.midi, note.velocity, note.velocity > 102);
+    if (!isPartVisible(note.partId)) return;
+    const list = chartHolds.get(note.midi) || [];
+    const again = list.length > 0 || (glow.get(note.midi)?.level || 0) > 0.08;
+    list.push({ partId: note.partId || null, vel: note.velocity });
+    chartHolds.set(note.midi, list);
+    releases.push({ time: note.end, midi: note.midi, partId: note.partId || null });
+    refreshGlow(note.midi, note.velocity, again, note.partId || null);
+    if (visual) burstAt(note.midi, note.velocity, note.velocity > 102, note.partId || null);
   }
 
   function processReleases(songTime) {
     for (let i = releases.length - 1; i >= 0; i--) {
       if (releases[i].time > songTime) continue;
-      const midi = releases[i].midi;
+      const { midi, partId } = releases[i];
       releases.splice(i, 1);
-      const count = (chartHolds.get(midi) || 1) - 1;
-      if (count <= 0) chartHolds.delete(midi);
-      else chartHolds.set(midi, count);
+      const list = chartHolds.get(midi);
+      if (list && list.length) {
+        const idx = list.findIndex((item) => item.partId === partId);
+        list.splice(idx >= 0 ? idx : 0, 1);
+        if (!list.length) chartHolds.delete(midi);
+      }
       refreshGlow(midi, 0);
     }
   }
@@ -459,11 +516,62 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function drawBar(x, y, w, h, _midi, velocity, alpha = 1) {
+  function drawBar(x, y, w, h, _midi, velocity, alpha = 1, partId = null) {
     if (h < 2 || w < 2) return;
-    const color = noteColor('flow', _midi);
+    const color = noteColor('flow', _midi, partId);
+    const fx = partEffectStyle(partId);
     ctx.save();
     ctx.globalAlpha = alpha;
+    if (fx === 'crystal') {
+      const r = Math.min(4, w * 0.35, h * 0.35);
+      ctx.fillStyle = rgba(color, 0.24);
+      if (roundRect(ctx, x - 2.5, y - 1, w + 5, h + 2, r + 1.5)) ctx.fill();
+      ctx.fillStyle = rgba(color, 0.82);
+      if (roundRect(ctx, x, y, w, h, r)) {
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      if (w >= 5 && h >= 8) {
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.fillRect(x + 1.5, y + 1.5, Math.max(1.5, w * 0.28), Math.max(1, h - 4));
+      }
+      ctx.fillStyle = '#fff';
+      ctx.globalAlpha = alpha * Math.min(1, 0.9 + velocity / 420);
+      ctx.fillRect(x + 1, y + h - 3.5, Math.max(1, w - 2), 3);
+      ctx.restore();
+      return;
+    }
+    if (fx === 'ember') {
+      ctx.fillStyle = rgba(color, 0.14);
+      ctx.fillRect(x - 6, y - 1, w + 12, h + 2);
+      ctx.fillStyle = rgba(color, 0.34);
+      ctx.fillRect(x - 3, y, w + 6, h);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.96;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.fillRect(x + w * 0.24, y, Math.max(1, w * 0.52), h);
+      ctx.fillStyle = '#fff';
+      ctx.globalAlpha = alpha * Math.min(1, 0.92 + velocity / 360);
+      ctx.fillRect(x - 1, y + h - 4.5, w + 2, 4.5);
+      ctx.restore();
+      return;
+    }
+    if (fx === 'silk') {
+      const r = Math.min(4, w * 0.4, h * 0.35);
+      ctx.fillStyle = rgba(color, 0.16);
+      if (roundRect(ctx, x - 4, y, w + 8, h, r + 2)) ctx.fill();
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.58;
+      if (roundRect(ctx, x, y, w, h, r)) ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.fillRect(x + w / 2 - 0.5, y + 1, 1, Math.max(1, h - 2));
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = rgba(color, 0.28);
     ctx.fillRect(x - 3, y, w + 6, h);
     ctx.fillStyle = color;
@@ -483,6 +591,7 @@ export function createRenderer(canvas) {
     for (; index < notes.length; index++) {
       const note = notes[index];
       if (note.start > songTime + lookAhead) break;
+      if (!isPartVisible(note.partId)) continue;
       if (note.judged === 'perfect' || note.judged === 'great' || note.judged === 'good') continue;
       if (note.end < songTime - 0.4) continue;
       const box = noteBox(note.midi);
@@ -497,7 +606,7 @@ export function createRenderer(canvas) {
         bottom = Math.min(bottom, hitY + 10);
       }
       if (bottom <= 0 || top >= hitY) continue;
-      drawBar(box.x, top, box.w, bottom - top, note.midi, note.velocity, alpha);
+      drawBar(box.x, top, box.w, bottom - top, note.midi, note.velocity, alpha, note.partId || null);
     }
   }
 
@@ -567,7 +676,9 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (songRef || playing) {
-      if (!playing) {
+      const hb = harmony.getBounds();
+      const harmonyClashesTitle = harmony.isEnabled() && hb && hb.y < 64 && hb.x < width / 2 + 120 && hb.x + hb.w > width / 2 - 120;
+      if (!playing && !harmonyClashesTitle) {
         ctx.font = '600 22px "Noto Sans SC", "Microsoft YaHei", sans-serif';
         ctx.fillStyle = 'rgba(255,255,255,0.92)';
         ctx.fillText(songRef?.title || '自由演奏', width / 2, 36);
@@ -696,7 +807,7 @@ export function createRenderer(canvas) {
       const notes = songRef.notes;
       while (fxCursor < notes.length && notes[fxCursor].start <= songTime + 0.012) {
         const note = notes[fxCursor++];
-        if (note.judged === 'skip') continue;
+        if (note.judged === 'skip' || !isPartVisible(note.partId)) continue;
         if (songTime - note.start > 0.1) continue;
         chartDown(note, true);
       }
@@ -706,6 +817,10 @@ export function createRenderer(canvas) {
       while (missCursor < notes.length && notes[missCursor].start + HIT_LATE < songTime) {
         const note = notes[missCursor++];
         if (note.judged) continue;
+        if (!isPartVisible(note.partId)) {
+          note.judged = 'skip';
+          continue;
+        }
         registerJudge(note, 'miss');
       }
     }
@@ -716,22 +831,27 @@ export function createRenderer(canvas) {
     if (particleLevel > 0 && Math.random() < dt * (bgImage ? 2.5 : 6)) {
       particles.ambient(Math.random() * width, Math.random() * hitY * 0.75, (Math.random() * 12) | 0);
     }
-    if (particleLevel > 0 && layout) {
-      const rate = dt * 6 * particleMul();
-      const seed = (midi, vel) => {
-        if (Math.random() > rate) return;
+    if (layout) {
+      const seed = (midi, vel, partId = null) => {
+        const mul = partParticleMul(partId);
+        if (mul <= 0 || Math.random() > dt * 6 * mul) return;
         const key = layout.byMidi[clamp(midi, 21, 108)];
         if (!key) return;
         particles.puff({
           x: key.x + key.w / 2 + (Math.random() - 0.5) * key.w * 0.3,
           y: hitY,
-          hex: noteColor('smoke', midi),
-          vel
+          hex: noteColor('smoke', midi, partId),
+          vel,
+          style: partEffectStyle(partId)
         });
       };
-      for (const [midi, vel] of liveHolds) seed(midi, vel || 80);
-      for (const [midi, count] of chartHolds) {
-        if (count > 0 && !liveHolds.has(midi)) seed(midi, 76);
+      if (particleLevel > 0) {
+        for (const [midi, vel] of liveHolds) seed(midi, vel || 80, null);
+      }
+      for (const midi of chartHolds.keys()) {
+        if (liveHolds.has(midi)) continue;
+        const hold = activeChartHold(midi);
+        if (hold) seed(midi, hold.vel || 76, hold.partId);
       }
     }
     particles.update(dt);
@@ -765,6 +885,17 @@ export function createRenderer(canvas) {
     };
     drawKeyboard(ctx, { ...keyOpts, plate: keyboardPlate(keyOpts) });
     drawHitLine(now);
+    if (harmony.isEnabled()) {
+      const activeMidis = [];
+      for (const midi of liveHolds.keys()) activeMidis.push(midi);
+      if (harmony.sourceMode() !== 'live') {
+        for (const midi of chartHolds.keys()) {
+          if (activeChartHold(midi)) activeMidis.push(midi);
+        }
+      }
+      harmony.update(activeMidis, dt);
+      harmony.draw(ctx, { width, hitY, themeAccent: theme.accent, interactive: !exportCanvas });
+    }
     drawHud(songTime, playing, now);
   }
 
@@ -819,6 +950,7 @@ export function createRenderer(canvas) {
     },
     prepareExport(song) {
       this.beginRun(song, 0);
+      harmony.reset();
       energy = 0;
       judge = null;
     },
@@ -845,10 +977,53 @@ export function createRenderer(canvas) {
     },
     setFlowColors(colors) {
       flowColors = colors;
+      for (const [midi, item] of glow) {
+        item.color = noteColor('flow', midi, item.partId || null);
+      }
     },
     setSmokeColors(colors) {
       smokeColors = colors;
       particles.setPalette(colors.length ? colors : [theme.accent]);
+    },
+    setHarmony(config) {
+      harmony.setConfig(config);
+    },
+    hitTestHarmony(x, y) {
+      return harmony.hitTest(x, y);
+    },
+    getHarmonyBounds() {
+      return harmony.getBounds();
+    },
+    setHarmonyHovered(value) {
+      harmony.setHovered(value);
+    },
+    setHarmonyDragging(value) {
+      harmony.setDragging(value);
+    },
+    dragHarmonyTo(boxX, boxY) {
+      return harmony.dragTo(boxX, boxY);
+    },
+    setPartStyles(parts) {
+      partStyles.clear();
+      if (Array.isArray(parts)) {
+        for (const part of parts) {
+          if (!part?.id) continue;
+          partStyles.set(part.id, {
+            flowColors: part.style?.flowColors || [],
+            smokeColors: part.style?.smokeColors || [],
+            particleLevel: part.style?.particleLevel ?? null,
+            effectStyle: part.style?.effectStyle || 'flow',
+            visible: part.visible !== false
+          });
+        }
+      }
+      for (const [midi, item] of glow) {
+        if (item.partId && !isPartVisible(item.partId)) {
+          refreshGlow(midi, 0);
+        } else {
+          item.color = noteColor('flow', midi, item.partId || null);
+        }
+      }
     },
     setBackground(image) {
       bgImage = image;
@@ -919,6 +1094,7 @@ export function createRenderer(canvas) {
       chartHolds.clear();
       releases.length = 0;
       particles.clear();
+      harmony.reset();
       for (const midi of [...glow.keys()]) {
         if (!liveHolds.has(midi)) glow.delete(midi);
       }
@@ -977,7 +1153,7 @@ export function createRenderer(canvas) {
       for (let i = missCursor; i < notes.length; i++) {
         const note = notes[i];
         if (note.start - time > HIT_EARLY) break;
-        if (note.judged || note.midi !== midi) continue;
+        if (note.judged || note.midi !== midi || !isPartVisible(note.partId)) continue;
         const dt = Math.abs(note.start - time);
         const window = note.start >= time ? HIT_EARLY : HIT_LATE;
         if (dt <= window && dt < bestDt) {

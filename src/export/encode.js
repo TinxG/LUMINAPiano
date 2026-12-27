@@ -120,6 +120,7 @@ async function renderSongAudio(song, { speed, volume, sampleRate, samples, onSli
     const notes = [];
     let audibleUntil = sliceEnd;
     for (const note of song.notes) {
+      if (note.partId && song.partsById?.[note.partId]?.muted) continue;
       const when = note.start / speed;
       if (when < sliceStart || when >= sliceEnd) continue;
       notes.push(note);
