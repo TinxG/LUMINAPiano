@@ -1,40 +1,38 @@
 # LUMINA 流光钢琴
 
-在浏览器里演奏和观看的 MIDI 视觉钢琴。接上电钢琴，或导入一首 MIDI，音符会变成落到琴键上的瀑布流，并带上烟雾和粒子。
+在浏览器里演奏、识谱与制作视觉音乐视频的 MIDI 动效钢琴窗软件。接上 USB 电钢琴，或导入一个或多个 MIDI 文件，音符会化作落到琴键上的流光瀑布与烟雾粒子，并支持实时和声识别与 1080p60 MP4 离线整曲导出。
 
-## 可以做什么
+## 在线体验
 
-- 用 USB 电钢琴、电脑键盘或鼠标演奏
-- 导入 MIDI，自由演奏、自动播放，或切到音游模式
-- 分别给瀑布流和烟雾粒子选颜色
-- 录下来导出 MIDI，也可以录画面、导出整曲视频
+- **GitHub Pages**：[https://tinxg.github.io/LUMINAPiano/](https://tinxg.github.io/LUMINAPiano/)
 
-请使用 Chrome 或 Edge。电钢琴自己有声音时，可以关掉「电脑发声」。
+请使用最新版 Chrome 或 Edge 浏览器。电钢琴自带发声时，可在「电钢琴」栏关闭「电脑发声」。
+
+## 核心功能
+
+- **多方式演奏与模式切换**：支持 USB 电钢琴（Web MIDI）、电脑键盘与鼠标直接弹奏；支持自由演奏、自动演奏与带判定/准确率统计的音游模式。
+- **多 MIDI 声部导入与独立视觉特效**：可同时导入或叠加多个 MIDI 文件作为多声部同步演奏，同一文件在主视图上颜色与特效一致；每个声部支持单独切换显隐（眼睛图标）、静音（`M` 键变红）以及自定义颜色、粒子浓度与 4 种视觉风格（流光 / 晶光 / 焰雾 / 轻纱）。
+- **独立和声识别模块（类 Chordie）**：可一键开关，在钢琴窗上方显示矢量钢琴大谱表（高/低音谱表 + 全音符 + 自动加线与升降号防重叠）及上下标排版和弦名（如 `D7b5`、`F#m7b5`、`Cmaj9`、斜杠转位和弦等）；窗口支持在主画面直接拖动定位（双击回中），并可自由调节颜色、透明度与大小。
+- **可折叠设置面板**：顶部品牌栏固定，设置项按曲目、声部与视觉、和声识别、模式、画面、视频、电钢琴、录音与键盘等分类折叠展开，状态自动持久化。
+- **MIDI 录音与高清视频导出**：支持录制实时演奏导出 `.mid`、实时录制画面，以及基于 WebCodecs + OPFS 边写边存的 1080p 30/60fps 整曲 MP4 离线高速导出（自动包含多声部特效与已开启的和声识别大谱表）。
 
 ## 琴声
 
-电脑发声用的是 Alexander Holm 录制的 Salamander Grand Piano，一台 Yamaha C5 三角钢琴，授权为 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。原录音在 [archive.org](https://archive.org/details/SalamanderGrandPianoV3)。页面和免安装包里都保留了署名。
+电脑发声用的是 Alexander Holm 录制的 Salamander Grand Piano（Yamaha C5 三角钢琴采样），授权为 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。原录音在 [archive.org](https://archive.org/details/SalamanderGrandPianoV3)。页面和免安装包里都保留了署名。
 
-## 直接下载
+## 本地开发
 
-免安装发布版已经放在 [Releases](https://github.com/rivaboluss/LUMINAPiano/releases)。下载压缩包，解压后双击 `LUMINA 流光钢琴.exe`。
-
-需要 Windows 10 或更新版本，以及 Chrome 或 Edge。第一次打开如果出现 SmartScreen，点「更多信息」，再点「仍要运行」。不需要安装 Node.js，也不需要联网。
-
-## 开发版
-
-想在本地构建开发版、改功能，建议用编程助手（Agent）协助安装依赖、启动和修改。把本仓库交给它即可。
-
-自己动手的话，需要已安装 [Node.js](https://nodejs.org)。在项目目录执行：
+需要已安装 [Node.js](https://nodejs.org)。在项目目录执行：
 
 ```bash
 npm install
 npm run dev
 ```
 
-浏览器会打开 http://127.0.0.1:5173/ 。
+常用脚本：
 
-## 欢迎打赏
-
-还是不要打赏了，谢谢，给我点个star吧！我讲继续努力做更多的工作！
-开源让世界更美好！
+```bash
+npm test            # 运行单元测试
+npm run build       # 构建生产包
+npm run build:pages # 构建 GitHub Pages 静态包（base=/LUMINAPiano/）
+```
